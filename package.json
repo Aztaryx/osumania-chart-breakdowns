@@ -1,0 +1,6 @@
+{
+  "name": "mania-chart-breakdown",
+  "private": true,
+  "description": "4K osu!mania chart analyzer. No build step: open index.html. npm is only for tests.",
+  "scripts": { "test": "node --test" }
+}
