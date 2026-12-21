@@ -463,7 +463,7 @@
   }
   if ($('bgToast')) $('bgToast').addEventListener('click', function () { this.hidden = true; clearTimeout(toastTimer); });
   function fmtBytes(b) { if (!b) return '0 KB'; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
-  function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+  function yieldToPage() { return new Promise(function (r) { setTimeout(r, 0); }); }
   function normTxt(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
   async function refreshLibStats() {
     var el = $('libStats'); if (!el || !window.ManiaStore || !ManiaStore.storageStats) return;
@@ -637,7 +637,7 @@
             return { v: sm.v.map(function (x) { return Math.round(x * 100) / 100; }), grade: sm.grade };
           });
           if (ManiaStore.putPlayCache) ManiaStore.putPlayCache(ck, { piece: piece, samples: playSamples, speedMode: S.speedMode, engineVer: ENGINE_VER }).catch(function () {});
-          await tick();
+          await yieldToPage();
         }
         bins = bins.concat(piece); playBins.push({ date: pl.date, bins: piece });
         samples = samples.concat(playSamples);
@@ -1113,9 +1113,9 @@
         showToast('Indexing charts…', (i + 1) + ' / ' + charts.length + ' · ' + f.name, Math.round(++step / totalSteps * 100));
         try {
           var entries = /\.osz$/i.test(f.name) ? await ManiaZip.readOsz(await f.arrayBuffer()) : [{ name: f.name, text: await f.text() }];
-          for (var j = 0; j < entries.length; j++) { if (await indexOsuText(entries[j].text)) indexed++; await tick(); }
+          for (var j = 0; j < entries.length; j++) { if (await indexOsuText(entries[j].text)) indexed++; await yieldToPage(); }
         } catch (e) {}
-        await tick();
+        await yieldToPage();
       }
       var lib = await ManiaStore.listLibrary();
       var existingPlays = await ManiaStore.listPlays(), known = {};
@@ -1130,7 +1130,7 @@
           else if (res.status === 'dup') dups++;
           else if (res.status === 'unmatched') unmatched++;
         } catch (e) {}
-        await tick();
+        await yieldToPage();
       }
       if (lastPlayer || matched) { showToast('Updating profile…', 'Fitting from cached play bins', 98); await showPlayer(lastPlayer || $('playerPick').value); }
       await refreshLibStats();
@@ -1146,7 +1146,7 @@
     for (var i = 0; i < unm.length; i++) {
       showToast('Re-matching…', (i + 1) + ' / ' + unm.length, Math.round((i + 1) / unm.length * 100));
       try { var r = await processReplayAgainstLib(unm[i].osr, unm[i].fileName || unm[i].title || '', lib, null); if (r.status === 'ok' || r.status === 'gap') { ok++; lastPlayer = r.player || lastPlayer; } } catch (e) {}
-      await tick();
+      await yieldToPage();
     }
     if (ok) await showPlayer(lastPlayer || $('playerPick').value);
     await refreshLibStats();
