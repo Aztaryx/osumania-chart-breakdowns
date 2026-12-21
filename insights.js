@@ -20,18 +20,65 @@
 
   /* Port of the current osu!lazer ManiaHealthProcessor rules. Mania has no passive drain;
      judgement results alone change health. HP is normalized to 0..10 (or 11 with DA). */
-  function healthDelta(grade, hp, holdPart) {
+  function diffRange(d, mn, mid, mx) {
+    return d < 5 ? mid + (mid - mn) * (d - 5) / 5 : mid + (mx - mid) * (d - 5) / 5;
+  }
+  /* Port of LegacyDrainingHealthProcessor.ComputeDrainRate() for ManiaHealthProcessor.
+     Mania returns drainRate = 0, but still uses the computed HpMultiplierNormal on MAX/300/200. */
+  function computeHpMultiplier(a, hp) {
     hp = clamp(+hp || 0, 0, 11);
-    if (grade === 'MAX') return 0.0055 - hp * 0.0005;
-    if (grade === '300') return 0.0050 - hp * 0.0005;
-    if (grade === '200') return 0.0040 - hp * 0.0004;
+    var rate = (a && a.rate) || 1;
+    var objs = ((a && a.notes) || []).slice().sort(function (x, y) { return x.t - y.t; });
+    if (!objs.length) return 1;
+    var breaks = ((a && a.stats && a.stats.breaks) || []).map(function (b) { return [b[0] * rate, b[1] * rate]; });
+    var lowestEver = diffRange(hp, 0.975, 0.8, 0.3);
+    var lowestEnd = diffRange(hp, 0.99, 0.9, 0.4);
+    var recAvail = diffRange(hp, 0.04, 0.02, 0);
+    var maxInc = Math.max(0, 0.0055 - hp * 0.0005);
+    var testDrop = 0.00025, mult = 1;
+    for (var iter = 0; iter < 5000; iter++) {
+      var cur = 1, unc = 1, last = objs[0].t * rate, bi = 0, fail = false;
+      for (var i = 0; i < objs.length; i++) {
+        var h = objs[i], st = h.t * rate, et = h.ln ? h.e * rate : st;
+        while (bi < breaks.length && breaks[bi][1] <= st) { last = st; bi++; }
+        var r1 = testDrop * (st - last);
+        unc = Math.max(0, unc - r1); cur = Math.max(0, cur - r1);
+        last = et;
+        if (cur <= lowestEver) { fail = true; testDrop *= 0.96; break; }
+        var r2 = testDrop * (et - st), overkill = Math.max(0, r2 - cur);
+        unc = Math.max(0, unc - r2); cur = Math.max(0, cur - r2);
+        if (h.ln) {
+          var lnInc = mult * maxInc;
+          unc += lnInc; cur = clamp(cur + lnInc, 0, 1);
+          unc += lnInc; cur = clamp(cur + lnInc, 0, 1);
+        }
+        if (overkill > 0 && cur - overkill <= lowestEver) { fail = true; testDrop *= 0.96; break; }
+        if (!h.ln) {
+          var tapInc = mult * maxInc;
+          unc += tapInc; cur = clamp(cur + tapInc, 0, 1);
+        }
+      }
+      if (!fail && cur < lowestEnd) { fail = true; testDrop *= 0.94; mult *= 1.01; }
+      var rec = (unc - 1) / objs.length;
+      if (!fail && rec < recAvail) { fail = true; testDrop *= 0.96; mult *= 1.01; }
+      if (!fail) return mult;
+      if (!isFinite(mult) || mult > 1e6) return 1;
+    }
+    return mult;
+  }
+  function healthDelta(grade, hp, holdPart, hpMult) {
+    hp = clamp(+hp || 0, 0, 11);
+    var mult = hpMult == null ? 1 : hpMult;
+    if (grade === 'MAX') return (0.0055 - hp * 0.0005) * mult;
+    if (grade === '300') return (0.0050 - hp * 0.0005) * mult;
+    if (grade === '200') return (0.0040 - hp * 0.0004) * mult;
     if (grade === '100') return 0;
     if (grade === '50') return -(hp + 1) * 0.0016;
     if (grade === 'miss') return -(hp + 1) * (holdPart ? 0.00375 : 0.0075);
     return 0;
   }
   function healthGraph(a, per, hp) {
-    var events = [], h = 1, failedAt = null, min = 1;
+    var events = [], h = 1, failedAt = null, min = 1, mult = computeHpMultiplier(a, hp);
     (a.notes || []).forEach(function (note, i) {
       var o = per[i];
       if (!o) return; // a partial replay may not have reached this object yet
@@ -46,12 +93,12 @@
     var points = [{ t: events.length ? events[0].t : 0, hp: h }], applied = 0;
     events.forEach(function (ev) {
       if (failedAt !== null) return;
-      h = clamp(h + healthDelta(ev.grade, hp, ev.holdPart && ev.grade === 'miss'), 0, 1);
+      h = clamp(h + healthDelta(ev.grade, hp, ev.holdPart && ev.grade === 'miss', mult), 0, 1);
       min = Math.min(min, h); applied++;
       points.push({ t: ev.t, hp: h, grade: ev.grade });
       if (h <= 0.000001) failedAt = ev.t;
     });
-    return { points: points, min: min, failed: failedAt !== null, failedAt: failedAt, applied: applied, hp: clamp(+hp || 0, 0, 11), model: 'osu!lazer ManiaHealthProcessor' };
+    return { points: points, min: min, failed: failedAt !== null, failedAt: failedAt, applied: applied, hp: clamp(+hp || 0, 0, 11), hpMultiplier: mult, model: 'osu!lazer ManiaHealthProcessor' };
   }
 
   /* A transparent heuristic, not a game mechanic: per-hand load rises over active sections
@@ -139,7 +186,7 @@
     }).sort(function (a, b) { return b.score - a.score; });
   }
 
-  var api = { healthDelta: healthDelta, healthGraph: healthGraph, fatigue: fatigue, sampleLoad: sampleLoad,
+  var api = { computeHpMultiplier: computeHpMultiplier, healthDelta: healthDelta, healthGraph: healthGraph, fatigue: fatigue, sampleLoad: sampleLoad,
     fitOutcomes: fitOutcomes, distributionAt: distributionAt, predictSpread: predictSpread, rangeGrade: rangeGrade, suggestNext: suggestNext, GRADES: GRADES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ManiaInsights = api;
 })(typeof self !== 'undefined' ? self : this);

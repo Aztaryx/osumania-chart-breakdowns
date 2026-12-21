@@ -579,7 +579,7 @@
       { values: Array.prototype.slice.call(fatigue.left), color: '#71c8ff' },
       { values: Array.prototype.slice.call(fatigue.right), color: '#ff83bd' }
     ]);
-    $('healthSummary').textContent = (hp.failed ? 'Estimated health reaches zero at ' + mmss(hp.failedAt) + '. ' : 'No estimated fail point. ') + 'Lowest estimated HP ' + (hp.min * 100).toFixed(1) + '%. No passive drain; experimental lazer simulation (may show false fails).';
+    $('healthSummary').textContent = (hp.failed ? 'Estimated health reaches zero at ' + mmss(hp.failedAt) + '. ' : 'No estimated fail point. ') + 'Lowest estimated HP ' + (hp.min * 100).toFixed(1) + '%. No passive drain; lazer ruleset simulation (HP mult ' + (hp.hpMultiplier || 1).toFixed(2) + '×).';
     $('fatigueSummary').textContent = 'Peak hand load: ' + (fatigue.peak * 100).toFixed(1) + '% (' + fatigue.dominant + ' hand, relative to a 6★ reference). The build/recovery time constants are a configurable heuristic, not an osu! mechanic.';
   }
   function replayChartMatch(rep) {
