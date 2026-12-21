@@ -6,14 +6,6 @@
 .chips .chip { border: 0; border-top: 3px solid var(--lz-lime); border-radius: 2px; background: none; box-shadow: none; }
 .chips .chip::before { display: none; }
 
-/* sidebar: full-height rail with a purple pill on the current section */
-.side { background: var(--bg-deep); height: 100vh; padding: 18px 14px; }
-.side.closed { background: none; height: auto; }
-.side-row { position: relative; padding-left: 10px; }
-.side-row::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 4px; background: transparent; }
-.side-row.on::before { background: var(--lz-purple); }
-.side-row.on button { color: var(--ink); font-weight: 700; }
-.side-row input { accent-color: var(--lz-purple); }
 
 /* replay result card */
 .res { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; margin: 16px 0; padding: 20px; border-radius: 16px; background: var(--surface2); }
@@ -25,7 +17,7 @@
 .res-j span { display: block; border-radius: 99px; background: var(--bg-deep); color: var(--c); font-size: 12px; font-weight: 700; padding: 2px 0; }
 .res-j b { display: block; font-size: 20px; margin-top: 4px; }
 .res-j small { color: var(--ink2); }
-@media (max-width: 900px) { .side, .side.closed { height: auto; } .meta { background: none; } }
+@media (max-width: 900px) { .meta { background: none; } }
 
 /* Additional profile and replay diagnostics. */
 .insight-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:14px; }
@@ -43,9 +35,6 @@
 .shortcut-dialog { max-width:min(620px,calc(100vw - 28px)); border:1px solid var(--line); border-radius:14px; color:var(--ink); background:var(--surface); padding:18px; }
 .shortcut-dialog::backdrop { background:rgba(8,6,14,.72); }
 kbd { background:var(--surface2); padding:2px 6px; border:1px solid var(--line); border-radius:5px; font:12px var(--mono); }
-.side-search { width:100%; box-sizing:border-box; margin:8px 0; padding:7px 8px; border:1px solid var(--line); border-radius:8px; background:var(--surface2); color:var(--ink); }
-.side-icon { width:18px; flex:none; opacity:.75; text-align:center; }
-.side-row button { flex:1; }
 @media (max-width:700px) { .insight-grid { grid-template-columns:1fr; } .player-extra { grid-template-columns:1fr; } .skill-head,.skill { grid-template-columns:minmax(105px,1.3fr) minmax(75px,1fr) 34px 40px 42px; } }
 
 .diff-panels { display:flex; flex-wrap:wrap; gap:8px; padding:0 2px 14px; }

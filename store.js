@@ -8,13 +8,22 @@
     if (typeof indexedDB === 'undefined') return Promise.resolve(null);
     if (dbPromise) return dbPromise;
     dbPromise = new Promise(function (resolve, reject) {
-      var req = indexedDB.open('mania-breakdown-v1', 3);
-      req.onupgradeneeded = function () {
-        var db = req.result;
-        NAMES.forEach(function (name) { if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' }); });
-      };
-      req.onsuccess = function () { resolve(req.result); };
-      req.onerror = function () { dbPromise = null; reject(req.error); };
+      // Open whatever version exists (another copy of the app may have raised it); upgrade only if a store is missing.
+      function attempt(version) {
+        var req = version ? indexedDB.open('mania-breakdown-v1', version) : indexedDB.open('mania-breakdown-v1');
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          NAMES.forEach(function (name) { if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' }); });
+        };
+        req.onsuccess = function () {
+          var db = req.result;
+          if (NAMES.some(function (name) { return !db.objectStoreNames.contains(name); })) { db.close(); attempt(db.version + 1); return; }
+          db.onversionchange = function () { db.close(); dbPromise = null; };
+          resolve(db);
+        };
+        req.onerror = function () { dbPromise = null; reject(req.error); };
+      }
+      attempt();
     });
     return dbPromise;
   }

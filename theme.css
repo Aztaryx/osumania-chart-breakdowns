@@ -1,0 +1,27 @@
+/* Colour ramp, shear, timings and triangle values adapted from ppy/osu (MIT licence, (c) ppy Pty Ltd). */
+:root {
+  --h: 255; /* OverlayColourScheme.Purple */
+  --bg-deep: hsl(var(--h) 10% 10%); --bg: hsl(var(--h) 10% 15%); --pit: hsl(var(--h) 10% 12%);
+  --surface: hsl(var(--h) 10% 17%); --surface2: hsl(var(--h) 10% 22%); --surface3: hsl(var(--h) 10% 30%);
+  --line: hsl(var(--h) 10% 28%); --line-soft: hsl(var(--h) 10% 22%); --axis: hsl(var(--h) 10% 40%);
+  --ink: #fff; --ink2: hsl(var(--h) 40% 80%); --ink3: hsl(var(--h) 10% 65%);
+  --lz-purple: #8866ee; --accent: #ff66aa;
+  --out-quint: cubic-bezier(.22,1,.36,1); --out-elastic: linear(0.000,0.272,0.646,1.000,1.250,1.364,1.353,1.257,1.125,1.000,0.911,0.871,0.875,0.909,0.956,1.000,1.031,1.045,1.044,1.032,1.015,1.000,0.989,0.984,0.984,0.988,0.994,1.000,1.004,1.005,1.005,1.004,1.002,1.000,0.998,0.998,0.998,0.998,0.999,1.000,1);
+}
+html { background: var(--pit); }
+body { background: transparent; }
+.triangles { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; contain: strict; }
+.triangles i { position: absolute; top: 0; width: 100px; height: 87px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='87'%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop stop-color='%238c66ff'/%3E%3Cstop offset='1' stop-color='%238c66ff' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cpath d='M50 2L98 86H2Z' fill='none' stroke='url(%23g)' stroke-width='2'/%3E%3C/svg%3E"); }
+.nav-pill { background: hsl(var(--h) 60% 50%); }
+/* OsuButton: slow squish while held, elastic release */
+.btn, .nav-list button { transition: scale 1s var(--out-elastic), background-color .3s var(--out-quint), border-color .3s var(--out-quint), color .15s; }
+.btn:active:not(:disabled), .nav-list button:active { scale: .9; transition: scale 4s var(--out-quint); }
+button.btn::before { border-radius: 7px; }
+/* LoadingSpinner: rounded box, turning in quarter beats, with a 3.15s spin inside */
+.load .load-icon { position: relative; width: 32px; height: 32px; border: 0; border-radius: 8px; background: hsl(var(--h) 10% 10%); animation: none; }
+.load .load-icon::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; border: 3px solid #fff; border-top-color: transparent; }
+.load.busy .load-icon { animation: beat 4s var(--out-quint) infinite; }
+.load.busy .load-icon::after { animation: spin 3.15s linear infinite; }
+.load-card { transition: scale .5s var(--out-quint); scale: .8; }
+.load.on .load-card { scale: 1; }
+@keyframes beat { 0% { rotate: 0deg } 25% { rotate: 90deg } 50% { rotate: 180deg } 75% { rotate: 270deg } 100% { rotate: 360deg } }
