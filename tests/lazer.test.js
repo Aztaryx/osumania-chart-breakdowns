@@ -4,12 +4,12 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
 const E = require('../engine.js'), R = require('../replay.js'), J = require('../judge.js');
 
-const W = J.lazerWindows(8, 0);                      // OD 8: MAX 16.1, 300 40, 200 73, 100 103, 50 127, miss 164
+const W = J.lazerWindows(8, 0);                      // OD 8: ManiaHitWindows ranges, floored to .5 ms
 
-test('lazer Perfect window follows OD', () => {
-  assert.ok(Math.abs(J.lazerWindows(8, 0).MAX - 16.1) < 1e-9);
-  assert.ok(Math.abs(J.lazerWindows(4, 0).MAX - 20) < 1e-9);
-  assert.strictEqual(J.lazerWindows(8, 0)['300'], 40);
+test('lazer windows follow current ManiaHitWindows ranges', () => {
+  assert.strictEqual(J.lazerWindows(8, 0).MAX, 16.5);
+  assert.strictEqual(J.lazerWindows(4, 0).MAX, 20.5);
+  assert.strictEqual(J.lazerWindows(8, 0)['300'], 40.5);
 });
 
 test('a long note gives two judgements: head and tail', () => {
@@ -19,15 +19,17 @@ test('a long note gives two judgements: head and tail', () => {
 });
 
 test('the tail window is 1.5x wider than the head window', () => {
-  // 55 ms off is a 200 on a head (window 40 < 55 <= 73) but a 300 on a tail (55/1.5 = 37 <= 40)
+  // 55 ms off is a 200 on a head (window 40.5 < 55 <= 73.5) but a 300 on a tail (55/1.5 = 37 <= 40.5)
   const head = J.judgeColumnLazer([{ t: 1000, e: -1 }], [1055], [], W);
   const tail = J.judgeColumnLazer([{ t: 1000, e: 2000 }], [1000], [2055], W);
   assert.strictEqual(head[0].g, '200'); assert.strictEqual(tail[0].tailG, '300');
 });
 
-test('letting go before the tail window is MEH, not a miss', () => {
-  const out = J.judgeColumnLazer([{ t: 1000, e: 2000 }], [1000], [1500], W);
-  assert.strictEqual(out[0].g, 'MAX'); assert.strictEqual(out[0].tailG, '50');
+test('a hold let go early is a miss, or MEH at best if picked up again', () => {
+  const gone = J.judgeColumnLazer([{ t: 1000, e: 2000 }], [1000], [1500], W);
+  assert.strictEqual(gone[0].tailG, 'miss');
+  const back = J.judgeColumnLazer([{ t: 1000, e: 2000 }], [1000, 1600], [1500, 2000], W);
+  assert.strictEqual(back[0].tailG, '50');
 });
 
 test('a missed head also misses the tail, and no release at all misses the tail', () => {
@@ -35,6 +37,15 @@ test('a missed head also misses the tail, and no release at all misses the tail'
   assert.strictEqual(a[0].g, 'miss'); assert.strictEqual(a[0].tailG, 'miss');
   const b = J.judgeColumnLazer([{ t: 1000, e: 2000 }], [1000], [], W);
   assert.strictEqual(b[0].tailG, 'miss');
+});
+
+test('lazer accuracy weights MAX above 300', () => {
+  // in-game counts from a reported replay, which showed 82.13%
+  const c = { MAX: 1769, '300': 2165, '200': 1553, '100': 293, '50': 143, miss: 209 };
+  assert.strictEqual((J.accuracy(c, 'lazer') * 100).toFixed(2), '82.13');
+  assert.strictEqual((J.accuracy(c, 'stable') * 100).toFixed(2), '83.02');
+  const out = J.judgeColumnLazer([{ t: 1000, e: -1 }], [1030], [], W);
+  assert.strictEqual(out[0].pts, 300 / 305);
 });
 
 test('lazer rate comes from mod settings when present', () => {

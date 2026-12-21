@@ -1,0 +1,66 @@
+/* Cues from osu!lazer: song select header, settings sidebar, results screen. */
+.card > h2 { text-transform: none; font-size: 20px; letter-spacing: 0; }
+
+/* header: slanted panel, stats as bars with a marker on top */
+.meta { background: linear-gradient(105deg, var(--surface2) 62%, transparent 62.2%); }
+.chips .chip { border: 0; border-top: 3px solid var(--lz-lime); border-radius: 2px; background: none; box-shadow: none; }
+.chips .chip::before { display: none; }
+
+/* sidebar: full-height rail with a purple pill on the current section */
+.side { background: var(--bg-deep); height: 100vh; padding: 18px 14px; }
+.side.closed { background: none; height: auto; }
+.side-row { position: relative; padding-left: 10px; }
+.side-row::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 4px; background: transparent; }
+.side-row.on::before { background: var(--lz-purple); }
+.side-row.on button { color: var(--ink); font-weight: 700; }
+.side-row input { accent-color: var(--lz-purple); }
+
+/* replay result card */
+.res { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; margin: 16px 0; padding: 20px; border-radius: 16px; background: var(--surface2); }
+.res-ring { width: 148px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(closest-side, var(--surface2) 80%, transparent 81%), conic-gradient(var(--lz-blue), var(--lz-lime) var(--p), var(--surface3) 0); }
+.res-ring b { font-size: 58px; color: var(--ink); }
+.res-main { flex: 1; min-width: 260px; }
+.res-acc { font-size: 40px; line-height: 1.1; }
+.res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 6px; margin-top: 12px; text-align: center; }
+.res-j span { display: block; border-radius: 99px; background: var(--bg-deep); color: var(--c); font-size: 12px; font-weight: 700; padding: 2px 0; }
+.res-j b { display: block; font-size: 20px; margin-top: 4px; }
+.res-j small { color: var(--ink2); }
+@media (max-width: 900px) { .side, .side.closed { height: auto; } .meta { background: none; } }
+
+/* Additional profile and replay diagnostics. */
+.insight-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:14px; }
+.insight-grid h3 { font-size:13px; margin:0 0 6px; }
+.insight-grid canvas, #profileHistory { display:block; width:100%; height:110px; border-radius:8px; background:var(--surface2); }
+.player-card { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.player-stat { min-width:110px; flex:1; padding:10px 12px; border-radius:10px; background:var(--surface2); }
+.player-stat b { display:block; font-size:19px; font-variant-numeric:tabular-nums; }
+.player-stat span { color:var(--ink2); font-size:11px; }
+.player-extra { flex:1 0 100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface2); font-size:12px; }
+.player-extra p { margin:6px 0 0; color:var(--ink2); display:flex; flex-wrap:wrap; gap:6px 10px; }
+.player-extra ol { margin:6px 0 0; padding-left:18px; color:var(--ink2); }
+.player-extra li { margin:3px 0; }
+.player-extra li b { color:var(--ink); }
+.shortcut-dialog { max-width:min(620px,calc(100vw - 28px)); border:1px solid var(--line); border-radius:14px; color:var(--ink); background:var(--surface); padding:18px; }
+.shortcut-dialog::backdrop { background:rgba(8,6,14,.72); }
+kbd { background:var(--surface2); padding:2px 6px; border:1px solid var(--line); border-radius:5px; font:12px var(--mono); }
+.side-search { width:100%; box-sizing:border-box; margin:8px 0; padding:7px 8px; border:1px solid var(--line); border-radius:8px; background:var(--surface2); color:var(--ink); }
+.side-icon { width:18px; flex:none; opacity:.75; text-align:center; }
+.side-row button { flex:1; }
+@media (max-width:700px) { .insight-grid { grid-template-columns:1fr; } .player-extra { grid-template-columns:1fr; } .skill-head,.skill { grid-template-columns:minmax(105px,1.3fr) minmax(75px,1fr) 34px 40px 42px; } }
+
+.diff-panels { display:flex; flex-wrap:wrap; gap:8px; padding:0 2px 14px; }
+.diff-panel { flex:1 1 150px; min-width:125px; text-align:left; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); cursor:pointer; }
+.diff-panel b { display:block; margin:5px 0 2px; font:700 18px var(--sans); }
+.diff-panel small { display:block; color:var(--ink2); font-size:11px; }
+.diff-panel.active { border-color:var(--lz-purple); background:linear-gradient(115deg,rgba(155,111,255,.18),var(--surface)); box-shadow:inset 0 0 0 1px var(--lz-purple); }
+.diff-name { color:var(--ink2); font-size:12px; font-weight:700; }
+.weak-list { display:grid; gap:5px; margin:10px 0; }
+.weak-list button { text-align:left; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:var(--surface2); color:var(--ink); }
+.weak-list button:hover { border-color:var(--lz-red); }
+.skill-history-legend { color:var(--ink2); font-size:10px; }
+@media (max-width:600px) { .skill .bar { min-width:100px; } .skill-head,.skill { grid-template-columns:100px minmax(116px,1.4fr) 32px 38px 42px; } }
+
+/* phones: let the skill bar and wide tables fit the screen */
+@media (max-width:600px) { .skill .bar { min-width:0; } .skill-head,.skill { grid-template-columns:minmax(0,100px) minmax(0,1.4fr) 32px 38px 42px; } }
+@media (max-width:700px) { .tool-table { display:block; max-width:100%; overflow-x:auto; } }
+@media (max-width:600px) { #transport { flex-wrap:wrap; } #transport input[type=range] { min-width:0; } }

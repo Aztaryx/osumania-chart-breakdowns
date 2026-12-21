@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var M = window.__mania, S = M.state;
-  var E = ManiaEngine, P = ManiaPatterns, R = ManiaReplay, J = ManiaJudge, PF = ManiaProfile;
+  var E = ManiaEngine, P = ManiaPatterns, R = ManiaReplay, J = ManiaJudge, PF = ManiaProfile, I = ManiaInsights;
   var $ = function (id) { return document.getElementById(id); };
 
   /* ---------------- helpers ---------------- */
@@ -32,10 +32,10 @@
   /* ---------------- shared state ---------------- */
   var tlCv = $('tl'), ovCv = $('ov'), wrap = $('tlWrap'), head = $('playhead'), ovHead = $('ovHead');
   var geo = M.geom();
-  var cmp = { b: null, label: '' }, show = { b: true, p: true };
-  var profile = null, profilePlays = [], profilePlayer = '', weak = [], predicted = null;
+  var cmp = { b: null, label: '' }, cmpExternal = null, show = { b: true, p: true };
+  var profile = null, profilePlayer = '', weak = [], predicted = null;
   var patterns = [], patternFilter = '';
-  var judged = [], judgedFor = null, replayBuf = null;
+  var judged = [], judgedFor = null, replayBuf = null, replayQueue = [];
 
   /* ---------------- overlay canvases (static annotations, redrawn with the timeline, not per frame) ---------------- */
   function overlay() { var c = document.createElement('canvas'); c.className = 'overlay'; wrap.appendChild(c); return c; }
@@ -312,15 +312,16 @@
     var sel = $('cmpWith'), old = sel.value;
     var opts = '<option value="">Nothing</option><option value="same">This chart at another rate</option>';
     S.files.forEach(function (f, i) { if (i !== S.cur && f.info.ok) opts += '<option value="' + i + '">' + esc(f.info.version || f.name) + '</option>'; });
+    if (cmpExternal) opts += '<option value="external">' + esc(cmpExternal.info.version || cmpExternal.name) + ' (external)</option>';
     sel.innerHTML = opts;
     sel.value = sel.querySelector('option[value="' + old + '"]') ? old : '';
   }
   function computeCompare() {
     var v = $('cmpWith').value, rate = +$('cmpRate').value; cmp.b = null;
     if (v && S.a) {
-      var parsed = v === 'same' ? S.parsed : S.files[+v].parsed;
+      var parsed = v === 'same' ? S.parsed : v === 'external' ? cmpExternal.parsed : S.files[+v].parsed;
       cmp.b = E.analyze(parsed, rate, { speedMode: S.speedMode });
-      cmp.label = (v === 'same' ? 'This chart' : S.files[+v].info.version || 'Other') + ' @ ' + rate + 'x';
+      cmp.label = (v === 'same' ? 'This chart' : v === 'external' ? cmpExternal.info.version || cmpExternal.name : S.files[+v].info.version || 'Other') + ' @ ' + rate + 'x';
     }
     renderCompare(); updateRadar();
   }
@@ -339,6 +340,20 @@
     computeCompare();
   });
   $('cmpRate').addEventListener('change', computeCompare);
+  function zoomView(factor) { var v = S.view, mid = (v[0] + v[1]) / 2, half = (v[1] - v[0]) * factor / 2; M.setView(mid - half, mid + half); }
+  $('zoomIn').addEventListener('click', function () { zoomView(0.7); });
+  $('zoomOut').addEventListener('click', function () { zoomView(1.4); });
+  $('cmpFile').addEventListener('change', async function () {
+    var f = this.files[0]; if (!f) return;
+    try {
+      var entries = /\.osz$/i.test(f.name) ? await ManiaZip.readOsz(await f.arrayBuffer()) : [{ name: f.name, text: await f.text() }];
+      var found = null;
+      entries.some(function (en) { var parsed = E.parseOsu(en.text), info = E.chartInfo(parsed); if (info.ok) { found = { name: en.name || f.name, parsed: parsed, info: info }; return true; } return false; });
+      if (!found) throw new Error('No supported 4K mania difficulty found in that file.');
+      cmpExternal = found; fillCompareSelect(); $('cmpWith').value = 'external'; computeCompare();
+    } catch (e) { $('cmpResult').textContent = e.message; }
+    this.value = '';
+  });
 
   /* ---------------- player profile ---------------- */
   function binsFrom(plays) {
@@ -347,10 +362,9 @@
     return bins;
   }
   function computeWeak() {
-    weak = []; predicted = null; $('playerVerdict').innerHTML = '';
+    weak = []; predicted = null; $('weakList').innerHTML = ''; $('playerVerdict').innerHTML = ''; $('playerVerdictMore').innerHTML = '';
     var a = S.a; if (!a || !profile || profile.ceil.length !== a.skills.length) return;
-    var counts = new Array(a.nb).fill(0);
-    a.notes.forEach(function (n) { var b = Math.min(a.nb - 1, Math.floor(n.t / a.binMs)); if (b >= 0) counts[b]++; });
+    var counts = noteCountsFor(a, profile.scoring);
     predicted = PF.predictChart(profile, a.skills.map(function (k) { return a.series[k.id]; }), counts);
     var pb = predicted.perBin, start = -1, tally = {};
     for (var b = 0; b <= pb.length; b++) {
@@ -365,8 +379,27 @@
       }
     }
     var main = Object.keys(tally).sort(function (x, y) { return tally[y] - tally[x]; })[0];
+    renderWeakList();
     $('playerVerdict').innerHTML = 'Predicted for <b>' + esc(profilePlayer || 'this player') + '</b>: <b class="num">' + (predicted.acc * 100).toFixed(1) + '%</b>' +
+      (profile.scoring ? ' (' + profile.scoring + ' accuracy)' : ' (older profile: fit again to get current scoring)') +
       (weak.length ? '. ' + weak.length + ' stretch' + (weak.length > 1 ? 'es' : '') + ' under 90%, mostly limited by ' + esc(a.skills[+main].name) + ' (shaded red on the timeline).' : '. No stretch is predicted under 90%.');
+    var hasOutcomes = !!(profile.outcomes && profile.outcomes.total > 0);
+    if (hasOutcomes) {
+      var spread = I.predictSpread(profile.outcomes, profile, a.skills.map(function (k) { return a.series[k.id]; }), counts, profile.scoring, a.binMs);
+      $('playerVerdictMore').innerHTML = 'Predicted grade <b>' + spread.grade + '</b> · judgement-based accuracy <b>' + (spread.accuracy * 100).toFixed(2) + '%</b> (range ' + (spread.low * 100).toFixed(1) + '–' + (spread.high * 100).toFixed(1) + '%) · expected misses ' + spread.expectedMiss.toFixed(1) + ' · chance of at least one miss ' + (spread.anyMiss * 100).toFixed(1) + '%. Highest 8-second window miss risk: ' + (spread.worstWindowRisk * 100).toFixed(1) + '%. This is an empirical estimate from saved plays, not an official grade prediction.';
+      var missingSkills = profile.evidence.map(function (v, i) { return v < 10 ? i : -1; }).filter(function (i) { return i >= 0; });
+      var choices = S.files.filter(function (f) { return f.info.ok; }).map(function (f) {
+        var ca = E.analyze(f.parsed, S.rate, { speedMode: S.speedMode }), cc = noteCountsFor(ca, profile.scoring), series = ca.skills.map(function (k) { return ca.series[k.id]; });
+        var cp = I.predictSpread(profile.outcomes, profile, series, cc, profile.scoring, ca.binMs);
+        var coverage = missingSkills.length ? missingSkills.filter(function (k) { var peak = Math.max.apply(null, series[k]); return peak >= profile.ceil[k] * 0.75; }).length / missingSkills.length : 0.5;
+        return { name: f.info.title + ' [' + f.info.version + ']', prediction: cp, skillCoverage: coverage };
+      });
+      var next = I.suggestNext(profile, choices, profile.scoring).slice(0, 3);
+      if (next.length) $('playerVerdictMore').innerHTML += '<br><b>What to play next:</b> ' + next.map(function (x) { return esc(x.chart.name) + ' (' + x.prediction.grade + ', ' + (x.prediction.accuracy * 100).toFixed(1) + '%)'; }).join(' · ');
+    } else {
+      $('playerVerdictMore').innerHTML = 'Empirical grade, accuracy-range, and miss-risk estimates need at least one included, reconciled replay. Judge a replay within the 5% reconciliation threshold to enable these predictions.';
+    }
+    if (profile.evidence.some(function (v) { return v < 10; })) $('playerVerdictMore').innerHTML += '<br>Not enough evidence for: ' + a.skills.filter(function (k, i) { return profile.evidence[i] < 10; }).map(function (k) { return esc(k.name); }).join(', ') + '.';
   }
   function renderProfile() {
     computeWeak();
@@ -379,17 +412,133 @@
       }).join('') + '</tbody></table>';
     updateRadar();
   }
-  $('fitProfile').addEventListener('click', function () {
-    try {
-      if (!profilePlays.length) throw new Error('Judge at least one replay that passes reconciliation first.');
-      var last = profilePlays[profilePlays.length - 1], mine = profilePlays.filter(function (x) { return x.player === last.player && x.skills === last.skills; });
-      var bins = binsFrom(mine);
-      profile = PF.fit(bins, last.skills); profilePlayer = last.player; show.p = true;
-      $('profileStatus').textContent = 'Fitted for ' + last.player + ' from ' + mine.length + ' replay' + (mine.length > 1 ? 's' : '') + ', ' + bins.length + ' bins.';
-      if (window.ManiaStore) ManiaStore.putProfile(last.player, profile).catch(function () {});
-      renderProfile();
-    } catch (e) { $('profileStatus').textContent = e.message; }
+  /* Rebuild profiles from stored replays so engine and judgement updates can be applied later. */
+  var shown = 0, outcomeSamples = [];
+  function drawHistory(mine) {
+    var cv = $('profileHistory'), w = cv.clientWidth || 500, h = 100, d = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d);
+    var g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    var xs = mine.slice().sort(function (a, b) { return a.date.localeCompare(b.date); }).slice(-50);
+    if (!xs.length) { g.fillStyle = '#a9a1be'; g.font = '12px sans-serif'; g.fillText('Accuracy history appears after a replay is judged.', 10, 22); return; }
+    g.strokeStyle = 'rgba(180,170,210,.25)'; g.lineWidth = 1; g.beginPath(); g.moveTo(8, 12); g.lineTo(8, h - 18); g.lineTo(w - 8, h - 18); g.stroke();
+    g.strokeStyle = '#a6e64c'; g.lineWidth = 2; g.beginPath();
+    xs.forEach(function (x, i) { var px = 10 + i * (w - 20) / Math.max(1, xs.length - 1), py = h - 18 - clamp((x.acc || 0), 0, 1) * (h - 30); if (!i) g.moveTo(px, py); else g.lineTo(px, py); });
+    g.stroke();
+    g.fillStyle = '#a9a1be'; g.font = '10px sans-serif'; g.fillText('100%', 10, 10); g.fillText((xs[0].date || '').slice(0, 10), 10, h - 4); g.textAlign = 'right'; g.fillText((xs[xs.length - 1].date || '').slice(0, 10), w - 10, h - 4);
+  }
+  function drawSkillHistory(snapshots, skillNames) {
+    var cv = $('skillHistory'), legend = $('skillHistoryLegend'), w = cv.clientWidth || 500, h = 120, d = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d);
+    var g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    var colors = ['#71c8ff','#ff83bd','#a6e64c','#ffc66e','#b79cff','#4fd1a5','#ff8a70','#d8d2e6','#93a4ff','#e5a3ff'];
+    if (!snapshots.length) { g.fillStyle = '#a9a1be'; g.font = '12px sans-serif'; g.fillText('Skill-limit history needs several saved plays.', 10, 22); legend.textContent = ''; return; }
+    g.strokeStyle = 'rgba(180,170,210,.25)'; g.beginPath(); g.moveTo(8, 8); g.lineTo(8, h - 18); g.lineTo(w - 8, h - 18); g.stroke();
+    var max = Math.max(8, Math.max.apply(null, snapshots.reduce(function (a, x) { return a.concat(x.ceil); }, [])) * 1.12);
+    skillNames.forEach(function (name, k) {
+      g.strokeStyle = colors[k % colors.length]; g.lineWidth = 1.5; g.beginPath();
+      snapshots.forEach(function (x, i) { var px = 10 + i * (w - 20) / Math.max(1, snapshots.length - 1), py = h - 18 - x.ceil[k] / max * (h - 30); if (!i) g.moveTo(px, py); else g.lineTo(px, py); });
+      g.stroke();
+    });
+    legend.innerHTML = skillNames.map(function (name, i) { return '<span style="color:' + colors[i % colors.length] + '">■ ' + esc(name) + '</span>'; }).join(' · ');
+  }
+  function renderWeakList() {
+    $('weakList').innerHTML = weak.map(function (w, i) {
+      return '<button type="button" data-weak="' + i + '"><b>' + esc(w.skill) + '</b> · ' + mmss(w.t0) + '–' + mmss(w.t1) + ' · predicted ' + (w.acc * 100).toFixed(1) + '%</button>';
+    }).join('');
+  }
+  $('weakList').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-weak]'); if (!b) return;
+    var w = weak[+b.getAttribute('data-weak')]; if (w) { M.setView(w.t0 - 1000, w.t1 + 1000); $('h-tl').scrollIntoView({ behavior: 'smooth' }); }
   });
+
+  function renderPlayerCard(mine, name) {
+    var avg = mine.length ? mine.reduce(function (n, p) { return n + p.acc; }, 0) / mine.length : 0;
+    var sorted = mine.slice().sort(function (a, b) { return b.acc - a.acc; }), best = sorted[0], groups = {}, grades = { MAX: 0, '300': 0, '200': 0, '100': 0, '50': 0, miss: 0 };
+    mine.forEach(function (p) {
+      if (p.mapMd5) { var key = p.mapMd5 + '|' + (+p.rate || 1).toFixed(3) + '|' + p.scoring; (groups[key] || (groups[key] = [])).push(p); }
+      Object.keys(grades).forEach(function (g) { grades[g] += p.counts && p.counts[g] || 0; });
+    });
+    var cards = [
+      ['Plays', mine.length], ['Average accuracy', (avg * 100).toFixed(2) + '%'],
+      ['Best play', best ? (best.acc * 100).toFixed(2) + '%' : '—'],
+      ['Recent activity', mine[0] ? new Date(mine[0].date).toLocaleDateString() : '—'],
+      ['Charts played', Object.keys(groups).length]
+    ].map(function (x) { return '<div class="player-stat"><b>' + esc(x[1]) + '</b><span>' + esc(x[0]) + '</span></div>'; }).join('');
+    var bestList = sorted.slice(0, 3).map(function (p, i) { return '<li><b>' + (i + 1) + '.</b> ' + esc(p.title) + ' · ' + (p.acc * 100).toFixed(2) + '%</li>'; }).join('');
+    var gradeLine = Object.keys(grades).map(function (g) { return '<span><b>' + g + '</b> ' + grades[g] + '</span>'; }).join(' · ');
+    $('playerCard').innerHTML = cards + '<div class="player-extra"><div><b>Judgement counts</b><p>' + gradeLine + '</p></div><div><b>Best plays</b><ol>' + (bestList || '<li>No saved plays yet.</li>') + '</ol></div></div>';
+  }
+  function noteCountsFor(a, scoring) {
+    var counts = new Array(a.nb).fill(0);
+    a.notes.forEach(function (n) {
+      var b = Math.min(a.nb - 1, Math.floor(n.t / a.binMs)); if (b >= 0) counts[b]++;
+      if (scoring === 'lazer' && n.ln) { var tb = Math.min(a.nb - 1, Math.floor(n.e / a.binMs)); if (tb >= 0) counts[tb]++; }
+    });
+    return counts;
+  }
+  function collectOutcomeSamples(a, per, scoring) {
+    var out = [], series = a.skills.map(function (k) { return a.series[k.id]; });
+    a.notes.forEach(function (note, i) {
+      var o = per[i], b = Math.min(a.nb - 1, Math.floor(note.t / a.binMs));
+      if (!o || b < 0) return;
+      var v = series.map(function (x) { return x[b] || 0; });
+      if (o.lazer) {
+        if (o.g) out.push({ v: v, grade: o.g });
+        if (o.tailG) { var tb = Math.min(a.nb - 1, Math.floor(note.e / a.binMs)); out.push({ v: series.map(function (x) { return x[tb] || 0; }), grade: o.tailG }); }
+      } else if (o.final) out.push({ v: v, grade: o.final });
+    });
+    return out;
+  }
+  async function showPlayer(name) {
+    var turn = ++shown, all = (await ManiaStore.listPlays()).filter(function (p) { return p.osr && p.osu; });
+    var storedProfiles = await ManiaStore.listProfiles();
+    var names = Array.from(new Set(all.map(function (p) { return p.player; }).concat(storedProfiles.map(function (p) { return p.player; }))));
+    if (names.indexOf(name) < 0) name = names[0];
+    var mine = all.filter(function (p) { return p.player === name; }).sort(function (x, y) { return y.date.localeCompare(x.date); });
+    var included = mine.filter(function (p) { return !p.excludeFit; });
+    var bins = [], samples = [], playBins = [], skills = S.a.skills.length, used = 0, scoring = included.length ? included[0].scoring : (mine[0] ? mine[0].scoring : '');
+    for (var i = 0; i < included.length; i++) {
+      if (included[i].scoring !== scoring) continue;
+      try {
+        var rep = await R.loadReplay(included[i].osr), a = E.analyze(E.parseOsu(included[i].osu), rep.header.rate, { speedMode: S.speedMode });
+        var judgedPlay = J.judgeReplay(a, rep), binData = J.binOutcomes(a, judgedPlay.per);
+        var piece = binsFrom([{ bins: binData, vectors: a.skills.map(function (k) { return a.series[k.id]; }) }]);
+        bins = bins.concat(piece); playBins.push({ date: included[i].date, bins: piece });
+        samples = samples.concat(collectOutcomeSamples(a, judgedPlay.per, scoring));
+        used++;
+      } catch (e) { /* keep other valid plays; details remain visible in the saved-play list */ }
+    }
+    if (turn !== shown || !S.a) return;
+    $('playerPick').innerHTML = names.map(function (n) { return '<option' + (n === name ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') || '<option value="">No saved players</option>';
+    var saved = name ? await ManiaStore.getProfile(name) : null;
+    profile = bins.length ? PF.fit(bins, skills) : (saved && saved.profile ? saved.profile : null);
+    profilePlayer = profile ? name : ''; outcomeSamples = samples;
+    if (profile) {
+      profile.scoring = scoring || profile.scoring || 'lazer';
+      if (bins.length || !profile.outcomes) profile.outcomes = I.fitOutcomes(samples, profile.ceil);
+      show.p = true;
+      await ManiaStore.putProfile(name, profile).catch(function () {});
+    }
+    $('profileStatus').textContent = profile ? (bins.length ? 'Fitted from ' + used + ' of ' + included.length + ' included plays (' + mine.length + ' total).' : 'Using the imported saved profile; no included replay data to refit.') : '';
+    renderPlayerCard(mine, name || ''); drawHistory(mine);
+    var orderedPlays = playBins.slice().reverse(), snapshots = [], cumulative = [], stride = Math.max(1, Math.ceil(orderedPlays.length / 8));
+    orderedPlays.forEach(function (x, i) { cumulative = cumulative.concat(x.bins); if ((i + 1) % stride === 0 || i === orderedPlays.length - 1) if (cumulative.length) snapshots.push({ date: x.date, ceil: PF.fit(cumulative, skills).ceil }); });
+    drawSkillHistory(snapshots, S.a.skills.map(function (k) { return k.name; }));
+    $('playList').innerHTML = mine.length ? '<table class="tool-table"><thead><tr><th>Saved play</th><th>Local rank</th><th>Rate</th><th>Accuracy</th><th>Fit</th><th></th></tr></thead><tbody>' +
+      mine.map(function (p) { var same = all.filter(function (q) { return p.mapMd5 && q.mapMd5 === p.mapMd5 && (+q.rate || 1) === (+p.rate || 1) && q.scoring === p.scoring; }).sort(function (a, b) { return b.acc - a.acc; }), rank = same.length ? same.indexOf(p) + 1 : '—'; return '<tr><td>' + esc(p.title) + '</td><td class="num">#' + rank + '</td><td class="num">' + p.rate + 'x</td><td class="num">' + (p.acc * 100).toFixed(2) + '% ' + p.scoring + '</td><td><label><input type="checkbox" data-exclude="' + esc(p.id) + '" ' + (p.excludeFit ? '' : 'checked') + '> include</label></td><td><button class="btn" type="button" data-del="' + esc(p.id) + '">Remove</button></td></tr>'; }).join('') + '</tbody></table>' : '';
+    renderProfile();
+  }
+  function profileError(e) { $('profileStatus').textContent = e.message; }
+  $('fitProfile').addEventListener('click', function () { showPlayer($('playerPick').value).catch(profileError); });
+  $('playerPick').addEventListener('change', function () { showPlayer(this.value).catch(profileError); });
+  $('speedMode').addEventListener('change', function () { showPlayer($('playerPick').value).catch(profileError); });
+  $('playList').addEventListener('click', function (e) {
+    var id = e.target.getAttribute('data-del');
+    if (id) ManiaStore.removePlay(id).then(function () { return showPlayer($('playerPick').value); }).catch(profileError);
+    var ex = e.target.getAttribute('data-exclude');
+    if (ex) ManiaStore.updatePlay(ex, { excludeFit: !e.target.checked }).then(function () { return showPlayer($('playerPick').value); }).catch(profileError);
+  });
+  setTimeout(function () { showPlayer().catch(profileError); }, 0);
   $('exportProfile').addEventListener('click', function () {
     if (!profile) { $('profileStatus').textContent = 'Nothing to export yet.'; return; }
     $('profileStatus').textContent = 'Profile exported.';
@@ -400,61 +549,131 @@
     f.text().then(function (t) {
       var p = JSON.parse(t);
       if (!p.ceil || p.ceil.length !== S.a.skills.length) throw new Error('Profile skill count does not match.');
-      profile = p; profilePlayer = p.player || ''; show.p = true; $('profileStatus').textContent = 'Profile imported.'; renderProfile();
+      profile = p; profilePlayer = p.player || $('playerPick').value || 'Imported player'; show.p = true; ManiaStore.putProfile(profilePlayer, profile).catch(function () {}); $('playerPick').innerHTML = '<option selected>' + esc(profilePlayer) + '</option>' + Array.prototype.slice.call($('playerPick').options).map(function (o) { return '<option>' + esc(o.value) + '</option>'; }).join(''); $('profileStatus').textContent = 'Profile imported and saved locally.'; renderProfile();
     }).catch(function (e) { $('profileStatus').textContent = e.message; });
   });
 
-  /* ---------------- replay: load, pair with the chart, judge ---------------- */
-  function takeReplay(f, auto) {
-    replayBuf = null;
-    if (!f) return;
-    f.arrayBuffer().then(function (buf) {
-      replayBuf = buf;
-      if (auto) openTab('replay');
-      if (auto && S.a) { $('replayStatus').textContent = f.name + ' loaded; judging.'; $('judgeReplay').click(); $('h-tools').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-      else $('replayStatus').textContent = f.name + ' loaded; ' + (S.a ? 'press Judge replay.' : 'load its chart (.osz or .osu) first, then press Judge replay.');
-    }).catch(function (e) { $('replayStatus').textContent = e.message; });
+  /* ---------------- replay: multiple files, automatic pairing, partial-play support ---------------- */
+  function drawMetric(canvas, points, maxValue, series) {
+    var w = canvas.clientWidth || 460, h = 110, d = window.devicePixelRatio || 1;
+    canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
+    var g = canvas.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(180,170,210,.25)'; g.lineWidth = 1; g.beginPath(); g.moveTo(8, 8); g.lineTo(8, h - 8); g.lineTo(w - 8, h - 8); g.stroke();
+    if (!points || !points.length) return;
+    series.forEach(function (line, ix) {
+      g.strokeStyle = line.color; g.lineWidth = 2; g.beginPath();
+      line.values.forEach(function (v, i) {
+        var x = 8 + (line.values.length <= 1 ? 0 : i * (w - 16) / (line.values.length - 1));
+        var y = h - 8 - clamp(v / maxValue, 0, 1) * (h - 16);
+        if (!i) g.moveTo(x, y); else g.lineTo(x, y);
+      }); g.stroke();
+    });
   }
-  $('replayFile').addEventListener('change', function () { takeReplay(this.files[0], false); });
-  window.addEventListener('mania-replay-file', function (e) { takeReplay(e.detail, true); });
+  function renderReplayInsights(a, result) {
+    var hp = I.healthGraph(a, result.per, a.info.hp || 5), fatigue = I.fatigue(a);
+    drawMetric($('replayHealth'), hp.points, 1, [{ values: hp.points.map(function (p) { return p.hp; }), color: '#a6e64c' }]);
+    drawMetric($('fatigueGraph'), fatigue.left, 1.5, [
+      { values: Array.prototype.slice.call(fatigue.left), color: '#71c8ff' },
+      { values: Array.prototype.slice.call(fatigue.right), color: '#ff83bd' }
+    ]);
+    $('healthSummary').textContent = (hp.failed ? 'Estimated health reaches zero at ' + mmss(hp.failedAt) + '. ' : 'No estimated fail point. ') + 'Lowest estimated HP ' + (hp.min * 100).toFixed(1) + '%. No passive drain; this is a lazer ruleset simulation.';
+    $('fatigueSummary').textContent = 'Peak hand load: ' + (fatigue.peak * 100).toFixed(1) + '% (' + fatigue.dominant + ' hand). The build/recovery time constants are a configurable heuristic, not an osu! mechanic.';
+  }
+  function replayChartMatch(rep) {
+    var h = rep.header, stableHash = h.mapMd5 && !h.isLazer;
+    if (stableHash && window.md5) {
+      for (var i = 0; i < S.files.length; i++) {
+        var md = window.md5(new TextEncoder().encode(S.files[i].text || ''));
+        if (md.toLowerCase() === h.mapMd5.toLowerCase()) return { index: i, method: 'exact beatmap MD5' };
+      }
+    }
+    var got = h.nMax + h.n300 + h.n200 + h.n100 + h.n50 + h.nMiss, candidates = [];
+    S.files.forEach(function (f, i) {
+      if (!f.info.ok) return;
+      var a = E.analyze(f.parsed, h.rate, { speedMode: S.speedMode }), expected = a.notes.length + (h.isLazer ? a.notes.filter(function (n) { return n.ln; }).length : 0);
+      if (expected === got) candidates.push(i);
+    });
+    if (candidates.indexOf(S.cur) >= 0) return { index: S.cur, method: 'judgement count' };
+    if (candidates.length === 1) return { index: candidates[0], method: 'judgement count' };
+    if (candidates.length > 1) return { index: -1, method: 'ambiguous judgement count' };
+    // A partial replay cannot identify a lazer difficulty by count alone. Only use the selected chart
+    // automatically when it is the sole loaded candidate; with multiple charts, ask the user to select it.
+    var valid = S.files.map(function (f, i) { return f.info.ok ? i : -1; }).filter(function (i) { return i >= 0; });
+    if (!S.demo && valid.indexOf(S.cur) >= 0 && (valid.length === 1 || S.userSelected)) {
+      var current = E.analyze(S.files[S.cur].parsed, h.rate, { speedMode: S.speedMode });
+      var currentExpected = current.notes.length + (h.isLazer ? current.notes.filter(function (n) { return n.ln; }).length : 0);
+      if (got > 0 && got < currentExpected) return { index: S.cur, method: 'selected chart (partial replay)' };
+    }
+    return { index: -1, method: candidates.length ? 'ambiguous match' : 'no unambiguous match' };
+  }
+  async function takeReplays(files, auto) {
+    replayQueue = [];
+    if (!files || !files.length) return;
+    try {
+      for (var i = 0; i < files.length; i++) replayQueue.push({ name: files[i].name, buffer: await files[i].arrayBuffer() });
+      replayBuf = replayQueue[0].buffer;
+      if (auto) openTab('replay');
+      $('replayStatus').textContent = replayQueue.length + ' replay' + (replayQueue.length === 1 ? '' : 's') + ' loaded. Each will be matched to the available chart set and mod rate.';
+      if (auto) { $('h-tools').scrollIntoView({ behavior: 'smooth', block: 'start' }); judgeQueue(); }
+    } catch (e) { $('replayStatus').textContent = e.message; }
+  }
+  $('replayFile').addEventListener('change', function () { takeReplays(Array.prototype.slice.call(this.files), false); this.value = ''; });
+  window.addEventListener('mania-replay-file', function (e) { takeReplays(Array.isArray(e.detail) ? e.detail : [e.detail], true); });
 
-  async function judgeNow() {
+  async function judgeNow(buffer, quiet) {
     var out = $('judgeResult');
     try {
-      if (!replayBuf) throw new Error('Choose an .osr replay first.');
-      var rep = await R.loadReplay(replayBuf), a = S.a, cur = S.files[S.cur];
-      if (window.ManiaStore && !profile) {                        // bring back this player's saved profile
-        var saved = await ManiaStore.getProfile(rep.header.player);
-        if (saved && saved.profile && saved.profile.ceil.length === a.skills.length) { profile = saved.profile; profilePlayer = rep.header.player; renderProfile(); }
-      }
+      replayBuf = buffer || replayBuf;
+      if (!replayBuf) throw new Error('Choose one or more .osr replays first.');
+      var rep = await R.loadReplay(replayBuf);
       if (rep.header.mods & R.MODS.RANDOM) throw new Error('Random-mod replays cannot be mapped back to chart columns.');
-      var mapMd5 = window.md5 ? window.md5(new TextEncoder().encode(cur.text || '')) : '', pairNote = '';
-      if (rep.header.isLazer) {
-        var lnCount = a.notes.filter(function (n) { return n.ln; }).length, want = a.notes.length + lnCount, h = rep.header, got = h.nMax + h.n300 + h.n200 + h.n100 + h.n50 + h.nMiss;
-        if (got !== want) throw new Error('This replay has ' + got + ' judgements but the selected difficulty has ' + want + ' (' + a.notes.length + ' notes + ' + lnCount + ' long-note tails). Select the difficulty it was played on.');
-        pairNote = ' Paired by judgement count: lazer re-saves charts on export, so the file hash cannot match.';
-      } else if (rep.header.mapMd5 && mapMd5 && rep.header.mapMd5.toLowerCase() !== mapMd5.toLowerCase()) throw new Error('Replay map MD5 does not match the selected .osu difficulty. Load the exact map version.');
-      if (window.ManiaStore) { var storeMd5 = rep.header.isLazer ? rep.header.mapMd5 : mapMd5; if (storeMd5) ManiaStore.putMap(storeMd5, cur.text).catch(function () {}); }
-      if (Math.abs(rep.header.rate - a.rate) > 0.001) throw new Error('Replay uses ' + rep.header.rate + 'x; set the chart rate to ' + rep.header.rate + 'x before judging.');
-
+      var pairing = replayChartMatch(rep), match = pairing.index;
+      if (match < 0) throw new Error('Could not pair this replay with one loaded difficulty unambiguously. Select the matching difficulty panel, then judge again.');
+      // A replay dictates the rate and (where identifiable) its chart; avoid making the player set either by hand.
+      M.setRate(rep.header.rate, true);
+      M.choose(match, false);
+      var a = S.a, cur = S.files[S.cur], mapMd5 = window.md5 ? window.md5(new TextEncoder().encode(cur.text || '')) : '';
+      var pairNote = ' Paired using ' + pairing.method + (rep.header.isLazer ? '; lazer may rewrite beatmap data on export.' : '.');
+      if (window.ManiaStore && mapMd5) ManiaStore.putMap(mapMd5, cur.text).catch(function () {});
       var result = J.judgeReplay(a, rep), rec = J.reconcile(result.counts, rep.header);
       judged = result.per; judgedFor = { parsed: S.parsed, rate: S.rate }; hw.mode = 'replay'; $('gmMode').value = 'replay';
       hwBuild(); updateGameStatus(); if (hw.open) drawHighway(T.playing ? nowMs() : T.t);
-      var bins = J.binOutcomes(a, judged);
-      if (window.ManiaStore) ManiaStore.putPlay({ replayMd5: rep.header.replayMd5, mapMd5: rep.header.mapMd5, player: rep.header.player, mods: rep.header.mods, rate: rep.header.rate, date: rep.header.date.toISOString(), errs: judged.map(function (x) { return x.err == null ? 32767 : x.err; }), tailErrs: judged.map(function (x) { return x.tailErr == null ? 32767 : x.tailErr; }), judging: result.mode }).catch(function () {});
-      var ok = rec.pct <= 0.05;
-      out.innerHTML = '<p><b>' + esc(rep.header.player) + '</b> · ' + rep.header.date.toLocaleString() + ' · ' + rep.header.rate + 'x</p>' +
-        '<p class="num">Accuracy ' + (result.acc * 100).toFixed(2) + '% · reconcile gap ' + (rec.pct * 100).toFixed(2) + '% (' + rec.offBy + ' of ' + result.judgements + ' judgements)</p>' +
-        '<p class="method">' + (result.mode === 'lazer' ? 'Lazer judging: long-note heads and tails count separately.' : 'Stable judging: one result per long note.') + pairNote + '</p>' +
-        '<p>' + J.GRADES.map(function (g) { return g + ': ' + result.counts[g] + ' (header ' + rec.want[g] + ')'; }).join(' · ') + '</p>' +
-        '<p class="method">' + (ok ? 'Replay passed the 5% reconciliation check and is eligible for profile fitting. ' : 'Reconciliation exceeds 5%; this replay is excluded from profile fitting. ') + 'Open Gameplay preview under the timeline to watch it.</p>';
+      renderReplayInsights(a, result);
+      var ok = rec.pct <= 0.05, won = rec.want, inGame = J.accuracy(won, result.mode) * 100;
+      var rank = inGame >= 99.95 ? 'SS' : inGame >= 95 ? 'S' : inGame >= 90 ? 'A' : inGame >= 80 ? 'B' : inGame >= 70 ? 'C' : 'D';
+      var looks = [['Perfect', '--lz-blue'], ['Great', '--lz-blue'], ['Good', '--lz-lime'], ['Ok', '--lz-lime'], ['Meh', '--lz-yellow'], ['Miss', '--lz-red']];
+      var totalStored = won.MAX + won['300'] + won['200'] + won['100'] + won['50'] + won.miss;
+      var html = '<div class="res"><div class="res-ring" style="--p:' + inGame.toFixed(2) + '%"><b>' + rank + '</b></div><div class="res-main">' +
+        '<div class="res-acc num">' + inGame.toFixed(2) + '%</div><p><b>' + esc(rep.header.player) + '</b> · ' + rep.header.date.toLocaleString() + ' · ' + rep.header.rate + 'x · ' + rep.header.maxCombo + 'x max combo</p>' +
+        '<div class="res-grid">' + J.GRADES.map(function (g, i) { return '<div class="res-j" style="--c:var(' + looks[i][1] + ')"><span>' + looks[i][0] + '</span><b class="num">' + won[g] + '</b><small>page ' + result.counts[g] + '</small></div>'; }).join('') + '</div></div></div>' +
+        '<p class="method">The replay header has ' + totalStored + ' judgements. The page judged ' + result.judgements + ', at ' + (result.acc * 100).toFixed(2) + '%; reconciliation differs by ' + rec.offBy + ' (' + (rec.pct * 100).toFixed(2) + '%). ' + (result.partial ? 'This appears to be a partial/failed play; notes after the replay ends are not counted as misses.' : 'The replay covers the full chart.') + '</p>' +
+        '<p class="method">' + (result.mode === 'lazer' ? 'Lazer judging: long-note heads and tails count separately; MAX is 305.' : 'Stable judging: one result per long note; MAX and 300 have equal ScoreV1 accuracy weight.') + pairNote + '</p>' +
+        '<p class="method">' + (ok ? 'Passed the 5% reconciliation check and is included in profile fitting. ' : 'Reconciliation exceeds 5%; saved and excluded from automatic profile fitting until you opt in. ') + 'Open Gameplay preview under the timeline to watch it.</p>';
+      if (!quiet) out.innerHTML = html;
       status('Replay judged. Open Gameplay preview to watch it play.');
-      if (ok && !profilePlays.some(function (x) { return x.replayMd5 && x.replayMd5 === rep.header.replayMd5; })) {
-        profilePlays.push({ bins: bins, vectors: a.skills.map(function (k) { return Array.from(a.series[k.id]); }), skills: a.skills.length, player: rep.header.player, rate: rep.header.rate, replayMd5: rep.header.replayMd5 });
-      }
-    } catch (e) { out.textContent = e.message; }
+      await ManiaStore.putPlay({ replayMd5: rep.header.replayMd5, player: rep.header.player, osr: replayBuf, osu: cur.text, title: S.title, date: rep.header.date.toISOString(), rate: rep.header.rate, acc: inGame / 100, scoring: result.mode, mapMd5: mapMd5, maxCombo: rep.header.maxCombo, score: rep.header.score, counts: won, judgedCounts: result.counts, reconcilePct: rec.pct, excludeFit: !ok, partial: result.partial });
+      await showPlayer(rep.header.player);
+      return html;
+    } catch (e) {
+      var msg = esc(e.message || e);
+      if (!quiet) out.innerHTML = '<p class="method">' + msg + '</p>';
+      return '<p class="method">' + msg + '</p>';
+    }
   }
-  $('judgeReplay').addEventListener('click', judgeNow);
+  async function judgeQueue() {
+    if (!replayQueue.length) { await judgeNow(); return; }
+    var out = $('judgeResult'), html = [];
+    $('replayStatus').textContent = 'Judging ' + replayQueue.length + ' replay(s)…';
+    for (var i = 0; i < replayQueue.length; i++) {
+      var item = replayQueue[i];
+      $('replayStatus').textContent = 'Judging ' + (i + 1) + ' / ' + replayQueue.length + ': ' + item.name;
+      var resultHtml = await judgeNow(item.buffer, true);
+      html.push('<section class="replay-result"><h3>' + esc(item.name) + '</h3>' + resultHtml + '</section>');
+    }
+    out.innerHTML = html.join('');
+    $('replayStatus').textContent = 'Finished judging ' + replayQueue.length + ' replay(s).';
+  }
+  $('judgeReplay').addEventListener('click', judgeQueue);
 
   /* ---------------- named patterns and hit windows ---------------- */
   function renderPatterns() {
@@ -469,7 +688,7 @@
   }
   $('patternType').addEventListener('change', function () { patternFilter = this.value; renderPatterns(); });
   function renderTiming() {
-    var a = S.a, w = J.lazerWindows(a.info.od, 0), bl = 60000 / a.stats.mainBpm, rows = [['MAX', w.MAX], ['300', w['300']], ['200', w['200']], ['100', w['100']], ['50', w['50']], ['Miss', w.miss]];
+    var a = S.a, w = J.lazerWindows(a.info.od, 0, S.rate), bl = 60000 / a.stats.mainBpm, rows = [['MAX', w.MAX], ['300', w['300']], ['200', w['200']], ['100', w['100']], ['50', w['50']], ['Miss', w.miss]];
     $('windowTable').innerHTML = '<table class="tool-table" style="margin-top:0"><thead><tr><th>Grade</th><th>±ms</th><th>LN release ±ms</th><th>1/4 snap ms</th></tr></thead><tbody>' +
       rows.map(function (x) { return '<tr><td>' + x[0] + '</td><td class="num">' + x[1].toFixed(1) + '</td><td class="num">' + (x[1] * 1.5).toFixed(1) + '</td><td class="num">' + (bl / 4).toFixed(1) + '</td></tr>'; }).join('') + '</tbody></table>';
   }
@@ -489,14 +708,30 @@
         entries = /\.osz$/i.test(f.name) ? await ManiaZip.readOsz(await f.arrayBuffer()) : [{ name: f.name, text: await f.text() }];
         entries.forEach(function (en) {
           var p = E.parseOsu(en.text), inf = E.chartInfo(p);
-          if (inf.ok) { var a = E.analyze(p, 1, { speedMode: S.speedMode }); rows.push({ name: inf.title + ' [' + inf.version + ']', composite: a.composite, len: a.stats.length, nps: a.stats.avgNps, skills: a.skills.map(function (k) { return k.rating; }) }); }
+          if (inf.ok) { var a = E.analyze(p, 1, { speedMode: S.speedMode }); rows.push({ name: inf.title + ' [' + inf.version + ']', fileName: en.name || f.name, text: en.text, composite: a.composite, len: a.stats.length, nps: a.stats.avgNps, skills: a.skills.map(function (k) { return k.rating; }) }); }
         });
       } catch (err) { rows.push({ name: f.name + ' — ' + err.message, composite: null }); }
       if (i % 5 === 4) await new Promise(function (r) { setTimeout(r, 0); });       // let the page breathe
     }
-    rows.sort(function (x, y) { return (y.composite || 0) - (x.composite || 0); });
-    $('batchTable').innerHTML = '<div style="overflow:auto"><table class="tool-table"><thead><tr><th>Chart</th><th>Composite</th><th>Length</th><th>NPS</th>' + E.SKILLS.map(function (k) { return '<th>' + esc(k.name) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      rows.map(function (r) { return '<tr><td>' + esc(r.name) + '</td><td class="num">' + (r.composite != null ? r.composite.toFixed(2) : '—') + '</td><td class="num">' + (r.composite != null ? (r.len / 1000).toFixed(0) + 's' : '—') + '</td><td class="num">' + (r.composite != null ? r.nps.toFixed(1) : '—') + '</td>' + (r.skills ? r.skills.map(function (v) { return '<td class="num">' + v.toFixed(2) + '</td>'; }).join('') : '') + '</tr>'; }).join('') + '</tbody></table></div>';
+    var batchState = { rows: rows, key: 'composite', dir: -1 };
+    function renderBatchTable() {
+      var k = batchState.key, d = batchState.dir;
+      batchState.rows.sort(function (a, b) {
+        var av = k.indexOf('skill-') === 0 ? (a.skills ? a.skills[+k.slice(6)] : -Infinity) : a[k];
+        var bv = k.indexOf('skill-') === 0 ? (b.skills ? b.skills[+k.slice(6)] : -Infinity) : b[k];
+        if (typeof av === 'string') return av.localeCompare(bv) * d;
+        return ((av == null ? -Infinity : av) - (bv == null ? -Infinity : bv)) * d;
+      });
+      $('batchTable').innerHTML = '<div style="overflow:auto"><table class="tool-table"><thead><tr><th data-sort="name">Chart ↕</th><th data-sort="composite">Composite ↕</th><th data-sort="len">Length ↕</th><th data-sort="nps">NPS ↕</th>' + E.SKILLS.map(function (k, i) { return '<th data-sort="skill-' + i + '">' + esc(k.name) + ' ↕</th>'; }).join('') + '</tr></thead><tbody>' +
+        batchState.rows.map(function (r, i) { return '<tr data-open="' + i + '"' + (r.text ? ' title="Open this chart" style="cursor:pointer"' : '') + '><td>' + esc(r.name) + '</td><td class="num">' + (r.composite != null ? r.composite.toFixed(2) : '—') + '</td><td class="num">' + (r.composite != null ? (r.len / 1000).toFixed(0) + 's' : '—') + '</td><td class="num">' + (r.composite != null ? r.nps.toFixed(1) : '—') + '</td>' + (r.skills ? r.skills.map(function (v) { return '<td class="num">' + v.toFixed(2) + '</td>'; }).join('') : '') + '</tr>'; }).join('') + '</tbody></table></div>';
+    }
+    renderBatchTable();
+    $('batchTable').onclick = function (e) {
+      var th = e.target.closest('[data-sort]');
+      if (th) { var key = th.getAttribute('data-sort'); batchState.dir = batchState.key === key ? -batchState.dir : (key === 'name' ? 1 : -1); batchState.key = key; renderBatchTable(); return; }
+      var tr = e.target.closest('[data-open]'); if (!tr) return;
+      var row = batchState.rows[+tr.getAttribute('data-open')]; if (row && row.text) M.loadFiles([new File([row.text], row.fileName || 'batch-chart.osu', { type: 'text/plain' })]);
+    };
   });
 
   $('exportJson').addEventListener('click', function () {
@@ -567,6 +802,43 @@
     });
   })();
 
+
+  // Local preferences and recent charts survive reloads. Chart text is stored once by content hash.
+  async function refreshRecentCharts() {
+    try {
+      var recent = await ManiaStore.listRecentCharts();
+      $('recentCharts').innerHTML = '<option value="">Choose a recent chart…</option>' + recent.map(function (x) { return '<option value="' + esc(x.md5) + '">' + esc(x.title || x.name || x.md5.slice(0, 8)) + '</option>'; }).join('');
+    } catch (e) { $('backupStatus').textContent = e.message; }
+  }
+  $('restoreRecent').addEventListener('click', async function () {
+    try {
+      var id = $('recentCharts').value; if (!id) throw new Error('Choose a recent chart first.');
+      var map = await ManiaStore.getMap(id); if (!map || !map.text) throw new Error('The chart text is not in this browser backup.');
+      await M.loadFiles([new File([map.text], 'recent-chart.osu', { type: 'text/plain' })]);
+    } catch (e) { $('backupStatus').textContent = e.message; }
+  });
+  $('backupAll').addEventListener('click', async function () {
+    try { var data = await ManiaStore.exportAll(); download('mania-breakdown-backup.json', JSON.stringify(data), 'application/json'); $('backupStatus').textContent = 'Backup includes maps, plays, profiles, recent charts and preferences.'; }
+    catch (e) { $('backupStatus').textContent = e.message; }
+  });
+  $('restoreAll').addEventListener('change', async function () {
+    var f = this.files[0]; if (!f) return;
+    try { await ManiaStore.importAll(JSON.parse(await f.text())); $('backupStatus').textContent = 'Backup restored.'; await refreshRecentCharts(); await showPlayer($('playerPick').value); }
+    catch (e) { $('backupStatus').textContent = e.message; }
+    this.value = '';
+  });
+  $('speedMode').addEventListener('change', function () { ManiaStore.putSetting('speedMode', this.value).catch(function () {}); });
+  $('toolTabs').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) ManiaStore.putSetting('toolTab', b.getAttribute('data-tab')).catch(function () {}); });
+  $('shortcutHelp').addEventListener('click', function () { var d = $('shortcutDialog'); if (d && d.showModal) d.showModal(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '?' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('shortcutHelp').click(); }
+  });
+  ManiaStore.getSetting('speedMode', 'sv').then(function (v) {
+    if (v === 'sv' || v === 'bpm*sv') { $('speedMode').value = v; if (S.speedMode !== v) $('speedMode').dispatchEvent(new Event('change')); }
+  }).catch(function () {});
+  ManiaStore.getSetting('toolTab', 'replay').then(function (v) { if (['replay', 'batch', 'export'].indexOf(v) >= 0) openTab(v); }).catch(function () {});
+  refreshRecentCharts();
+
   /* ---------------- wiring to ui.js ---------------- */
   M.onDraw(function () {
     refreshGeo(); drawNotes();
@@ -582,8 +854,19 @@
     // a new rate rescales timeline time: keep the same spot in the song instead of the same number of ms
     var song = (T.playing ? nowMs() : T.t) * T.rate, was = T.playing;
     dropSource(); T.playing = false; $('tpPlay').textContent = 'Play'; cancelAnimationFrame(raf); raf = 0;
-    if (fresh) { T.t = 0; T.touched = false; head.hidden = true; headVis = false; ovHead.hidden = true; judged = []; judgedFor = null; if (hw.mode === 'replay') { hw.mode = 'auto'; $('gmMode').value = 'auto'; } }
-    else T.t = song / S.rate;
+    if (fresh) {
+      T.t = 0; T.touched = false; head.hidden = true; headVis = false; ovHead.hidden = true; judged = []; judgedFor = null;
+      if (hw.mode === 'replay') { hw.mode = 'auto'; $('gmMode').value = 'auto'; }
+      try {
+        var md = window.md5(new TextEncoder().encode(S.files[S.cur].text || ''));
+        if (!S.demo && S.files[S.cur].info.ok && md) {
+          Promise.all([
+            ManiaStore.putMap(md, S.files[S.cur].text),
+            ManiaStore.putRecentChart({ md5: md, name: S.files[S.cur].name, title: S.a.info.artist + ' - ' + S.a.info.title + (S.a.info.version ? ' [' + S.a.info.version + ']' : '') })
+          ]).then(refreshRecentCharts).catch(function () {});
+        }
+      } catch (e) {}
+    } else T.t = song / S.rate;
     T.rate = S.rate; lastParsed = S.parsed;
 
     patterns = P.findPatterns(a);

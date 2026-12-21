@@ -81,7 +81,8 @@
       version: parsed.meta.Version || '',
       creator: parsed.meta.Creator || '',
       od: +(parsed.diff.OverallDifficulty || 0),
-      hp: +(parsed.diff.HPDrainRate || 0)
+      hp: +(parsed.diff.HPDrainRate || 0),
+      totalObjects: parsed.objs.length
     };
   }
 
