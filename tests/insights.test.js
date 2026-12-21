@@ -1,5 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const E = require('../engine.js');
+const R = require('../replay.js');
+const J = require('../judge.js');
 const I = require('../insights.js');
 
 test('lazer mania health has no passive drain and follows HP formulas', () => {
@@ -48,4 +53,23 @@ test('outcome spread predicts grade distribution and uncertainty', () => {
   assert.ok(out.bins[0][0] > out.bins[1][0]);
   assert.ok(out.low <= out.accuracy && out.high >= out.accuracy);
   assert.ok(out.expectedMiss > 0);
+});
+
+test('health graph applies HpMultiplierNormal and matches macropolis-hard lifeBarGraph', async () => {
+  const osu = fs.readFileSync(path.join(__dirname, 'fixtures/lazer/macropolis-hard.osu'), 'utf8');
+  const osr = fs.readFileSync(path.join(__dirname, 'fixtures/lazer/macropolis-hard.osr'));
+  const a = E.analyze(E.parseOsu(osu), 1, { speedMode: 'sv' });
+  const rep = await R.loadReplay(osr);
+  const res = J.judgeReplay(a, rep);
+  const out = I.healthGraph(a, res.per, a.info.hp);
+  assert.ok(out.hpMultiplier > 3 && out.hpMultiplier < 6);
+  assert.equal(out.failed, false);
+  const real = rep.header.lifeBarGraph.split(',').filter(Boolean).map(s => { const [t, v] = s.split('|'); return { t: +t, hp: +v }; });
+  let err = 0;
+  for (const p of real) {
+    let v = out.points[0].hp;
+    for (const q of out.points) { if (q.t > p.t) break; v = q.hp; }
+    err += Math.abs(v - p.hp);
+  }
+  assert.ok(err / real.length < 0.01, `expected MAE < 0.01, got ${err / real.length}`);
 });
