@@ -81,7 +81,7 @@
     });
   }
 
-  var state = { files: [], cur: 0, rate: 1, speedMode: 'sv', a: null, parsed: null, view: [0, 1], hover: null, hlSkill: null, demo: false, title: '', dragging: false };
+  var state = { files: [], cur: 0, rate: 1, speedMode: 'sv', a: null, parsed: null, view: [0, 1], hover: null, hlSkill: null, demo: false, title: '', dragging: false, userSelected: false };
   var drawHooks = [], runHooks = [], radarExtras = [];   // addon.js subscribes through window.__mania
 
   /* ---------------- loading ---------------- */
@@ -107,7 +107,7 @@
         else notice('Skipped ' + f.name + ': only .osz, .osu and .osr files are read.', true);
       } catch (err) { notice(f.name + ': ' + err.message, true); }
     }
-    function sendReplay() { if (replays.length) window.dispatchEvent(new CustomEvent('mania-replay-file', { detail: replays[0] })); }
+    function sendReplay() { if (replays.length) window.dispatchEvent(new CustomEvent('mania-replay-file', { detail: replays })); }
     if (!entries.length) {
       if (replays.length) { sendReplay(); return; }   // replay only: keep the chart that is already loaded
       if (!$('notice').textContent) notice('No .osu difficulties found in that file.', true);
@@ -138,7 +138,19 @@
     choose(first);
   }
 
-  function choose(i) { state.cur = i; state.parsed = state.files[i].parsed; run(true, true); }
+  function renderDiffPanels() {
+    var box = $('diffPanels');
+    var valid = state.files.map(function (f, i) { return { file: f, index: i }; }).filter(function (x) { return x.file.info.ok; });
+    box.hidden = valid.length < 2;
+    if (!valid.length) { box.innerHTML = ''; return; }
+    box.innerHTML = valid.map(function (x) {
+      var f = x.file, active = x.index === state.cur;
+      return '<button class="diff-panel' + (active ? ' active' : '') + '" type="button" data-diff="' + x.index + '" aria-pressed="' + active + '"><span class="diff-name">' + esc(f.info.version || f.name) + '</span><b>' + (active && state.a ? f1(state.a.composite) + '★' : '4K') + '</b><small>' + f.info.totalObjects + ' objects</small></button>';
+    }).join('');
+  }
+  $('diffPanels').addEventListener('click', function (e) { var b = e.target.closest('[data-diff]'); if (b) choose(+b.getAttribute('data-diff'), true); });
+
+  function choose(i, explicit) { state.cur = i; state.userSelected = !!explicit; state.parsed = state.files[i].parsed; run(true, true); }
 
   function run(fit, animate) {
     try {
@@ -159,6 +171,7 @@
     $('mDemo').hidden = !state.demo;
     $('mSub').textContent = inf.artist + (inf.version ? '  ·  ' + inf.version : '') + (inf.creator ? '  ·  mapped by ' + inf.creator : '') + (a.rate !== 1 ? '  ·  ' + a.rate.toFixed(2) + 'x' : '');
     var bpm = s.minBpm === s.maxBpm ? Math.round(s.mainBpm) : Math.round(s.minBpm) + '–' + Math.round(s.maxBpm);
+    renderDiffPanels();
     $('mChips').innerHTML = [
       ['BPM', bpm], ['Length', mmss(s.length)], ['Notes', s.total], ['LN', Math.round(s.lnPct * 100) + '%'],
       ['Avg notes/s', f1(s.avgNps)], ['Peak notes/s', s.peakNps], ['OD', inf.od]
@@ -545,6 +558,21 @@
     var f = Math.exp(e.deltaY * 0.0016), at = clamp(xt(x), v0, v1), k = (at - v0) / (v1 - v0);
     var ns = (v1 - v0) * f; setView(at - k * ns, at + (1 - k) * ns);
   }, { passive: false });
+  var pinch = null;
+  tl.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 2) return;
+    var r = tl.getBoundingClientRect(), x = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
+    var dx = e.touches[0].clientX - e.touches[1].clientX, dy = e.touches[0].clientY - e.touches[1].clientY;
+    pinch = { distance: Math.sqrt(dx * dx + dy * dy), at: clamp(xt(x), state.view[0], state.view[1]), ratio: (clamp(xt(x), state.view[0], state.view[1]) - state.view[0]) / (state.view[1] - state.view[0]) };
+    drag = null; state.dragging = false; tl.classList.remove('dragging'); e.preventDefault();
+  }, { passive: false });
+  tl.addEventListener('touchmove', function (e) {
+    if (!pinch || e.touches.length !== 2) return;
+    var dx = e.touches[0].clientX - e.touches[1].clientX, dy = e.touches[0].clientY - e.touches[1].clientY;
+    var distance = Math.max(20, Math.sqrt(dx * dx + dy * dy)), span = (state.view[1] - state.view[0]) * pinch.distance / distance;
+    setView(pinch.at - pinch.ratio * span, pinch.at + (1 - pinch.ratio) * span); e.preventDefault();
+  }, { passive: false });
+  tl.addEventListener('touchend', function (e) { if (e.touches.length < 2) pinch = null; });
   tl.addEventListener('keydown', function (e) {
     var v0 = state.view[0], v1 = state.view[1], s = v1 - v0, mid = (v0 + v1) / 2;
     if (e.key === 'ArrowLeft') setView(v0 - s * 0.15, v1 - s * 0.15);
@@ -581,7 +609,7 @@
 
   $('pick').addEventListener('click', function () { $('file').click(); });
   $('file').addEventListener('change', function (e) { if (e.target.files.length) loadFiles(Array.prototype.slice.call(e.target.files)); e.target.value = ''; });
-  $('diff').addEventListener('change', function (e) { choose(+e.target.value); });
+  $('diff').addEventListener('change', function (e) { choose(+e.target.value, true); });
   $('speedMode').addEventListener('change', function (e) { state.speedMode = e.target.value; if (state.parsed) run(true, false); });
 
   var depth = 0;

@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
 
-  var LABELS = { trill: 'Trill', roll: 'Roll', anchor: 'Anchor', minijack: 'Minijack', jack: 'Jack run', burst: 'Chord burst' };
+  var LABELS = { trill: 'Trill', jumptrill: 'Jumptrill', splittrill: 'Split trill', roll: 'Roll', anchor: 'Anchor', minijack: 'Minijack', jack: 'Jack run', burst: 'Chord burst', glut: 'Glut', shield: 'Shield', inverse: 'Inverse' };
   var CLOSE = 260;                                 // ms: rows further apart than this do not belong to one pattern
 
   function span(type, rows, i0, i1, extra) {
@@ -21,7 +21,12 @@
       j = i + 1;
       if (rows[i].mask === rows[j].mask || !tight(j)) { i++; continue; }
       while (j + 1 < N && tight(j + 1) && rows[j + 1].mask === rows[j - 1].mask) j++;
-      if (j - i + 1 >= 4) { out.push(span('trill', rows, i, j, {})); i = j; } else i++;
+      if (j - i + 1 >= 4) {
+        var aN = rows[i].n, bN = rows[i + 1].n, aMask = rows[i].mask, bMask = rows[i + 1].mask;
+        var leftA = !!(aMask & 3), rightA = !!(aMask & 12), leftB = !!(bMask & 3), rightB = !!(bMask & 12);
+        var type = aN > 1 && bN > 1 ? 'jumptrill' : (aN === 1 && bN === 1 && ((leftA && rightB) || (rightA && leftB)) ? 'splittrill' : 'trill');
+        out.push(span(type, rows, i, j, {})); i = j;
+      } else i++;
     }
 
     // roll: single notes stepping one column at a time in one direction (0 1 2 3 0 1 ... or 3 2 1 0 ...), at least 5 notes
@@ -64,6 +69,32 @@
       while (j + 1 < N && rows[j + 1].n >= 2 && rows[j + 1].t - rows[j].t <= 150) j++;
       if (j - i + 1 >= 4) out.push(span('burst', rows, i, j, {}));
       i = j + 1;
+    }
+
+    // glut: a tight repeated multi-note chord (a chord-jack-like texture), at least 3 rows.
+    for (i = 0; i + 2 < N;) {
+      if (rows[i].n < 2) { i++; continue; }
+      j = i;
+      while (j + 1 < N && tight(j + 1) && rows[j + 1].mask === rows[i].mask && rows[j + 1].n >= 2) j++;
+      if (j - i + 1 >= 3) out.push(span('glut', rows, i, j, { mask: rows[i].mask }));
+      i = Math.max(i + 1, j + 1);
+    }
+
+    // shield: both outside columns anchor every row while the inside columns change shape.
+    for (i = 0; i + 3 < N;) {
+      if ((rows[i].mask & 9) !== 9) { i++; continue; }
+      j = i;
+      while (j + 1 < N && tight(j + 1) && (rows[j + 1].mask & 9) === 9 && rows[j + 1].mask !== rows[j].mask) j++;
+      if (j - i + 1 >= 4) out.push(span('shield', rows, i, j, {}));
+      i = Math.max(i + 1, j + 1);
+    }
+
+    // inverse: a four-row mirror shape, A / mirror(A) / mirror(A) / A, optionally repeated.
+    function mirror4(mask) { return ((mask & 1) << 3) | ((mask & 2) << 1) | ((mask & 4) >> 1) | ((mask & 8) >> 3); }
+    for (i = 0; i + 3 < N; i++) {
+      var m0 = rows[i].mask, m1 = rows[i + 1].mask;
+      if (!tight(i + 1) || !tight(i + 2) || !tight(i + 3) || mirror4(m0) !== m1 || rows[i + 2].mask !== m1 || rows[i + 3].mask !== m0) continue;
+      out.push(span('inverse', rows, i, i + 3, {}));
     }
 
     out.sort(function (x, y) { return x.t0 - y.t0 || y.rows - x.rows; });

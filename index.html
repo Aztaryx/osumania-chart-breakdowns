@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>try{if(localStorage.getItem("mania-low-fx")==="1")document.documentElement.setAttribute("data-quality","low");}catch(e){}</script>
 <title>Mania chart breakdown</title>
-<meta name="claude:search" content="A 4K osu!mania chart analyzer. Drop an .osz or .osu file and it shows per-skill difficulty ratings (stream, jumpstream, handstream, jacks, chordjack, stamina, long notes, release, SV, rhythm), a zoomable strain timeline with hand and column strain lanes, note lanes, the hardest sections, and chart statistics. Dark dashboard for rhythm game players; also called a star rating breakdown or chart difficulty visualizer.">
+<meta name="claude:search" content="A 4K osu!mania chart analyzer. Drop an .osz, .osu or .osr file (multiple replays are supported) and it shows per-skill difficulty ratings (stream, jumpstream, handstream, jacks, chordjack, stamina, long notes, release, SV, rhythm), a zoomable strain timeline with hand and column strain lanes, note lanes, the hardest sections, and chart statistics. Dark dashboard for rhythm game players; also called a star rating breakdown or chart difficulty visualizer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -978,7 +978,19 @@ html[data-quality="low"] .drop.on::before { animation: none; }
 .tool-table th { color: var(--ink3); text-align: right; padding: 4px 8px; white-space: nowrap; }
 .tool-table td { padding: 4px 8px; text-align: right; border-top: 1px solid var(--line-soft); }
 .tool-table th:first-child, .tool-table td:first-child { text-align: left; }
+[hidden], .sec-off { display: none !important; }
+.shell { display: flex; align-items: flex-start; }
+.shell > main { flex: 1; min-width: 0; }
+.side { width: 208px; flex: none; position: sticky; top: 0; max-height: 100vh; overflow: auto; padding: 16px 0 16px 16px; }
+.side.closed { width: auto; }
+.side.closed .side-body { display: none; }
+.side-body { display: grid; gap: 2px; margin-top: 12px; }
+.side-row { display: flex; gap: 8px; align-items: center; }
+.side-row button { background: none; border: 0; color: var(--ink2); font: inherit; text-align: left; padding: 6px 0; cursor: pointer; }
+.side-row button:hover { color: var(--ink); }
+@media (max-width: 900px) { .shell { display: block; } .side, .side.closed { position: static; width: auto; padding: 12px; } }
 </style>
+<link rel="stylesheet" href="lazer.css">
 </head>
 <body>
 <header class="top">
@@ -1004,6 +1016,7 @@ html[data-quality="low"] .drop.on::before { animation: none; }
     </select>
     <button class="btn" id="copy" type="button">Copy summary</button>
     <button class="btn" id="lowFx" type="button" aria-pressed="false" title="Low quality: removes glow, blur and the drifting background. Saved in this browser.">Low FX</button>
+    <button class="btn" id="shortcutHelp" type="button" aria-haspopup="dialog" title="Keyboard shortcuts">?</button>
   </div>
 </header>
 <main>
@@ -1018,12 +1031,14 @@ html[data-quality="low"] .drop.on::before { animation: none; }
       <div class="chips" id="mChips"></div>
     </div>
   </section>
+  <section id="diffPanels" class="diff-panels" aria-label="Available difficulties" hidden></section>
 
   <section class="card" aria-labelledby="h-prof">
     <h2 id="h-prof">Skill profile</h2>
     <div class="card-b">
       <div class="tl-tools cmp-bar" id="cmpBar">
         <label>Compare with <select class="btn" id="cmpWith" aria-label="Chart to compare with"></select></label>
+        <label>Another file <input id="cmpFile" type="file" accept=".osu,.osz"></label>
         <label>at <select class="btn" id="cmpRate" aria-label="Rate for the compared chart"><option value="0.75">HT 0.75x</option><option value="1">NM 1.0x</option><option value="1.2">1.2x</option><option value="1.5" selected>DT 1.5x</option></select></label>
         <span id="cmpResult" class="num"></span>
       </div>
@@ -1051,6 +1066,8 @@ html[data-quality="low"] .drop.on::before { animation: none; }
       <span class="spacer"></span>
       <span>Wheel to zoom, drag to pan, double-click to fit</span>
       <button class="btn" id="fit" type="button">Fit</button>
+      <button class="btn" id="zoomOut" type="button" aria-label="Zoom out">−</button>
+      <button class="btn" id="zoomIn" type="button" aria-label="Zoom in">+</button>
     </div>
     <div class="transport" id="transport">
       <button class="btn" id="tpPlay" type="button" title="Space also plays and pauses. Pitch rises with rate, like NC.">Play</button>
@@ -1117,7 +1134,7 @@ html[data-quality="low"] .drop.on::before { animation: none; }
     <section class="card g7" aria-labelledby="h-named">
       <h2 id="h-named">Named patterns</h2>
       <div class="tl-tools">
-        <label>Show <select class="btn" id="patternType"><option value="">All types</option><option value="trill">Trill</option><option value="roll">Roll</option><option value="minijack">Minijack</option><option value="jack">Jack run</option><option value="anchor">Anchor</option><option value="burst">Chord burst</option></select></label>
+        <label>Show <select class="btn" id="patternType"><option value="">All types</option><option value="trill">Trill</option><option value="roll">Roll</option><option value="minijack">Minijack</option><option value="jack">Jack run</option><option value="anchor">Anchor</option><option value="burst">Chord burst</option><option value="jumptrill">Jumptrill</option><option value="splittrill">Split trill</option><option value="glut">Glut</option><option value="shield">Shield</option><option value="inverse">Inverse</option></select></label>
         <span id="patternCounts"></span>
       </div>
       <div class="card-b secs scroll" id="patternRows"></div>
@@ -1126,7 +1143,7 @@ html[data-quality="low"] .drop.on::before { animation: none; }
       <h2 id="h-win">Hit windows</h2>
       <div class="card-b">
         <div id="windowTable"></div>
-        <p class="method">osu!lazer windows: MAX follows OD, the rest are 64/97/127/151/188 minus 3×OD, and long-note releases get 1.5× wider windows. Checked against one real lazer replay at rate 1.0 with no mods. HR/EZ and rate scaling are not verified.</p>
+        <p class="method">Lazer windows are scaled for the selected rate and OD-based difficulty adjustment. Long-note releases are shown at 1.5× the head window. The included real replay verifies only the unmodified 1.0x case; modded behaviour still needs a replay from your game version.</p>
       </div>
     </section>
   </div>
@@ -1141,19 +1158,36 @@ html[data-quality="low"] .drop.on::before { animation: none; }
     <div class="card-b">
       <div class="tab-pane" data-pane="replay">
         <div class="tl-tools" style="padding:0">
-          <label>Replay <input id="replayFile" type="file" accept=".osr"></label>
+          <label>Replay(s) <input id="replayFile" type="file" accept=".osr" multiple></label>
+          <span class="method">Drop several .osr files together; each is matched to a loaded 4K difficulty and its mod rate.</span>
           <button class="btn" type="button" id="judgeReplay">Judge replay</button>
           <span id="replayStatus">You can also drop an .osr anywhere on the page.</span>
         </div>
         <div id="judgeResult"></div>
+        <div class="insight-grid"><div><h3>Replay health · lazer model</h3><canvas id="replayHealth" height="110"></canvas><div id="healthSummary" class="method"></div></div><div><h3>Hand fatigue · heuristic</h3><canvas id="fatigueGraph" height="110"></canvas><div id="fatigueSummary" class="method"></div></div></div>
         <hr class="tool-hr">
         <div class="tl-tools" style="padding:0">
-          <button class="btn" type="button" id="fitProfile">Fit player profile</button>
+          <label>Player <select class="btn" id="playerPick"></select></label>
+          <button class="btn" type="button" id="fitProfile">Refit profile</button>
           <button class="btn" type="button" id="exportProfile">Export profile</button>
           <label>Import profile <input id="importProfile" type="file" accept=".json"></label>
           <span id="profileStatus"></span>
         </div>
+        <div id="playerCard" class="player-card"></div>
         <div id="profileResult"></div>
+        <canvas id="profileHistory" height="100"></canvas>
+        <p class="sub-h">Estimated skill limits over successive saved plays</p>
+        <canvas id="skillHistory" height="120"></canvas><div id="skillHistoryLegend" class="skill-history-legend"></div>
+        <div id="weakList" class="weak-list"></div>
+        <div id="playerVerdictMore" class="method"></div>
+        <div id="playList"></div>
+        <div class="tl-tools" style="padding:0">
+          <label>Recent chart <select class="btn" id="recentCharts"><option value="">No recent charts</option></select></label>
+          <button class="btn" type="button" id="restoreRecent">Open recent</button>
+          <button class="btn" type="button" id="backupAll">Backup all data</button>
+          <label>Restore backup <input id="restoreAll" type="file" accept=".json"></label>
+          <span id="backupStatus" class="method"></span>
+        </div>
       </div>
       <div class="tab-pane" data-pane="batch" hidden>
         <div class="tl-tools" style="padding:0">
@@ -1184,7 +1218,8 @@ html[data-quality="low"] .drop.on::before { animation: none; }
     </div>
   </section>
 </main>
-<div class="drop" id="drop">Drop an .osz or .osu file</div>
+<dialog id="shortcutDialog" class="shortcut-dialog"><form method="dialog"><h2>Keyboard shortcuts</h2><p><kbd>Space</kbd> Play / pause · <kbd>F</kbd> Fit chart · (with timeline focused) <kbd>←</kbd>/<kbd>→</kbd> Pan · <kbd>+</kbd>/<kbd>−</kbd> Zoom · <kbd>Esc</kbd> Unpin tooltip · <kbd>?</kbd> This help</p><button class="btn" type="submit">Close</button></form></dialog>
+<div class="drop" id="drop">Drop an .osz, .osu or .osr file (multiple replays are supported)</div>
 
 <script src="engine.js"></script>
 <script src="vendor/lzma-d-min.js"></script>
@@ -1193,11 +1228,13 @@ html[data-quality="low"] .drop.on::before { animation: none; }
 <script src="replay.js"></script>
 <script src="judge.js"></script>
 <script src="profile.js"></script>
+<script src="insights.js"></script>
 <script src="store.js"></script>
 <script src="calibration.js"></script>
 <script src="zip.js"></script>
 <script src="demo.js"></script>
 <script src="ui.js"></script>
 <script src="addon.js"></script>
+<script src="sidebar.js"></script>
 </body>
 </html>

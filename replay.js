@@ -39,9 +39,10 @@
     h.maxCombo = r.short();
     h.perfect = r.byte();
     h.mods = r.int();
-    r.string();                                      // life bar graph, not needed
+    h.lifeBarGraph = r.string();                     // time|health samples; useful for partial/failed legacy replays
     h.date = new Date(Number(r.long() / 10000n) - 62135596800000);   // .NET ticks -> unix ms
     var n = r.int();
+    if (n < 0 || r.p + n > r.u8.length) throw new Error('Replay data is truncated.');
     h.data = r.u8.subarray(r.p, r.p + n);            // LZMA stream of key frames
     h.trailing = r.u8.subarray(r.p + n);             // online score id, then (lazer only) a score-info block
     if (h.mode !== 3) throw new Error('This replay is not osu!mania.');
@@ -122,8 +123,9 @@
     var header = parseOsr(buf);
     header.lazer = await readLazerBlock(header);
     if (header.lazer && Array.isArray(header.lazer.mods)) header.rate = rateFromLazerMods(header.lazer.mods, header.rate);
-    var ev = keyEvents(decodeFrames(await inflate(header.data)));
-    return { header: header, down: ev.down, up: ev.up };
+    var frames = decodeFrames(await inflate(header.data)), ev = keyEvents(frames);
+    var duration = frames.length ? frames[frames.length - 1].t : 0;
+    return { header: header, down: ev.down, up: ev.up, frames: frames, duration: duration, partial: false };
   }
 
   var api = { parseOsr: parseOsr, rateFromLazerMods: rateFromLazerMods, decodeFrames: decodeFrames, keyEvents: keyEvents, loadReplay: loadReplay, MODS: MODS };

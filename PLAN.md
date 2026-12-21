@@ -276,7 +276,7 @@ out[ni].g = grade(Math.abs(err), W);
 
 Long notes: the press grades the head, then the first release after it grades the tail against the end time, with windows about 1.5x wider. No release, or one far outside the window, is a tail miss. A long note counts as the worse of its head and tail.
 
-**Points per note** (same weights as the game's accuracy): MAX 1, 300 1, 200 2/3, 100 1/3, 50 1/6, miss 0.
+**Points per note** follow the game the replay came from. Stable: MAX 1, 300 1, 200 2/3, 100 1/3, 50 1/6, miss 0. Lazer: MAX 305, 300 300, 200 200, 100 100, 50 50, miss 0, all divided by 305.
 
 **One behavior to expect.** If a player skips a note, their next press in that column can land on the skipped note, as a bad hit, and the note after it is then a miss as well. That's how the game works, but it means one missed note often shows up as two bad judgements.
 
@@ -459,3 +459,104 @@ The roadmap modules are now wired into the no-build browser page. `addon.js` add
 | 13 Calibration | Rank-fit helper for loaded charts, exported class refs. Use 20–30 trusted charts as recommended; the tool accepts three or more for experimentation. |
 
 Known validation limits: browser playback, real `.osr` reconciliation (especially LN tails and rate behavior), and a visual browser pass have not been verified against the user's actual game/version. Do not treat profiler or calibration output as authoritative until those checks are done.
+
+---
+
+## To-do list (2026-12-21)
+
+Numbers match the ones used in discussion, so keep them stable.
+
+### Previously completed before the 2026-12-21 enhancement pass
+- Lazer replays score MAX as 305
+- "Synthetic demo" label no longer shows on real charts
+- 4. Judged replays are kept after a reload
+- 6. Sidebar to jump to sections and choose which show
+- Saved profiles per player, with a player picker and removable plays
+
+### Known issues before the 2026-12-21 enhancement pass
+- Imported profiles could be lost if you changed speed model or refit with no saved plays. **Fixed:** a saved/imported profile is retained when no included plays are available to rebuild it.
+- SUPERNOVA replay: was 19 judgements off, now 5 of 6132 after fixing lazer miss timing and hold re-presses. The Macropolis fixture moved from 1 to 2 of 1445.
+- Hit windows previously ignored DT/HT rate, and HR/EZ did not change the MAX window. **Implemented, awaiting game-version replay validation:** stable and lazer timing windows now apply their respective rate/mod scaling assumptions.
+
+### Approved QoL
+- [x] 1. Set the chart rate from the replay
+- [x] 2. Pick the matching difficulty automatically
+- [x] 3. Accept several replays at once
+- [x] 7. Remember speed model and tool tab
+- [x] 8. Recent charts list
+- [x] 9. Add a second file for comparison without replacing the first
+- [x] 10. Shortcut list on `?`
+- [x] 11. Pinch to zoom and zoom buttons on phones
+- [x] 12. Wider skill bars on phones
+- [x] 13. Sortable batch table
+- [x] 14. Mention `.osr` in the drag-and-drop overlay
+- [x] 15. Keep "SV only" as default and correct the README
+
+### Lazer-inspired UI
+- [x] 16. Results card with grade ring, accuracy, combo and judgement counts (replaces 5)
+- [x] 17. Settings-style sidebar with icons, current-section marker and search
+- [x] 18. Song-select style difficulty panels
+- [x] 19. Song-select style chart header
+
+### Profile (proposed, not yet picked)
+- [x] 20. Player card: play count, average accuracy, grade counts, best plays, recent activity
+- [x] 21. Local ranking for each chart
+- [x] 22. Exclude a play from the fit without deleting it
+- [x] 23. Full backup and restore, including plays
+- [x] 24. Accuracy and skill graphs over time
+- [x] 25. "What to play next"
+- [x] 26. Weak-skill summary linking to practice sections
+- [x] 27. Suggest charts for skills without enough data
+
+Profile data covers only replays loaded into the page. Reading an osu! account would need a server.
+
+### Big changes (proposed)
+Suggested order: 28, 30, 29, then 32. 31 can happen at any time.
+
+- [x] 28. HP graph for replays, including near-fails. Follow lazer's `ManiaHealthProcessor` (no passive drain). Accept partial replays saved from a failed play
+- [x] 29. "Most likely to fail" detector. Needs predicted judgement spread, not just points per note
+- [x] 30. Fatigue: per-hand load that builds up and recovers in breaks
+- [x] 31. Better patterns: jumptrills, split trills, gluts, shields, inverse
+- [x] 32. Predicted grade and accuracy range (builds on 29)
+
+### Test material wanted
+- The issue's `exports.zip`
+- The LORELEI [MIDDLE] replay and `.osz` (in game: 90.87%)
+- Long plays that faded near the end, and failed replays
+- Charts with patterns named where they occur
+
+
+---
+
+## Implementation status (2026-12-21 enhancement pass)
+
+All approved QoL, Lazer-inspired UI, profile, and proposed big-change items above now have an implementation in the workspace. The status below distinguishes implemented behavior from validation that still needs external replay material.
+
+| Item | Implementation status |
+|---|---|
+| 1. Replay chart rate | Reads DT/NC/HT and lazer speed-change mod settings, then analyzes at that rate. |
+| 2. Matching difficulty | Stable replays use exact beatmap MD5. Full lazer replays use judgement count. For partial/ambiguous cases, a manually selected difficulty is trusted; otherwise the app asks the user to select one rather than guessing. |
+| 3. Multiple replays | Multiple `.osr` files can be queued and judged in sequence. |
+| 7. Remember settings | Stores speed model and selected tool tab in IndexedDB. |
+| 8. Recent charts | Stores recently opened chart text by MD5 and restores it locally. Restoring a recent `.osu` does not recreate `.osz` audio. |
+| 9. External compare | Loads a second `.osu` or `.osz` comparison without replacing chart A. |
+| 10. Shortcuts | `?` opens the shortcut dialog; Space, arrows, plus/minus, F, and Escape are wired to their documented timeline/playback actions. |
+| 11–12. Phone timeline | Pinch zoom, zoom buttons, and wider mobile skill bars are implemented. |
+| 13. Sortable batch | Chart, composite, length, NPS, and individual skill columns sort in either direction. |
+| 14. Replay drop overlay | Mentions `.osr` and multiple replay support. |
+| 15. SV-only default | Browser UI defaults to SV-only; README now documents the UI default separately from the engine API default. |
+| 16–19. Lazer-style UI | Results grade ring/card, settings-style searchable sidebar, active section marker, song-select difficulty panels, and chart metadata header are present. |
+| 20–27. Player profile | Player statistics and grade counts, best plays, local ranks (same map/rate/scoring), fit exclusion, full backup/restore, accuracy and skill-limit history, weak-section links, local next-chart suggestions, and insufficient-evidence guidance are present. Suggestions operate on charts currently loaded in the page; there is no server-side osu! account lookup. |
+| 28. Health | Adds a no-passive-drain lazer health simulation, including partial plays. This is computed from judged results, not read as an exact live health trace from every replay. |
+| 29. Failure prediction | Learns judgement distributions from saved plays and estimates misses and worst-window risk. This is an empirical local prediction, not a guaranteed fail detector. |
+| 30. Fatigue | Adds left/right load accumulation and recovery as an explicitly labelled heuristic. |
+| 31. Extra patterns | Adds jumptrill, split-trill, glut, shield, and inverse heuristics. These can overlap and are not claimed as an official taxonomy. |
+| 32. Grade prediction | Adds an empirical grade estimate and an accuracy interval from saved judgement outcomes. |
+
+### Validation limits after this pass
+
+- `npm test` passes **50 tests** in the supplied workspace.
+- The included real lazer replay fixture validates an unmodded 1.0x replay. The new HR/EZ and rate window scaling, long-note tail assumptions, partial replay detection, and custom-rate frame-time convention still need more real replays from the user's exact osu!stable/lazer version.
+- The reported SUPERNOVA 19-judgement mismatch cannot be resolved without its `exports.zip` and the source replay/chart. Those assets were not in the uploaded workspace.
+- The requested LORELEI [MIDDLE] replay/chart, long near-fails, failed replays, and named-pattern examples were also not supplied.
+- A complete visual browser pass and real audio playback pass could not be verified in this workspace. The automated Node tests and JavaScript syntax checks cover the pure analysis modules, not every browser-specific interaction.
