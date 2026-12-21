@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var M = window.__mania, S = M.state;
-  var E = ManiaEngine, P = ManiaPatterns, R = ManiaReplay, J = ManiaJudge, PF = ManiaProfile, I = ManiaInsights;
+  var E = ManiaEngine, P = ManiaPatterns, R = ManiaReplay, J = ManiaJudge, PF = ManiaProfile, I = ManiaInsights, H = ManiaHealth;
   var $ = function (id) { return document.getElementById(id); };
 
   /* ---------------- helpers ---------------- */
@@ -20,7 +20,7 @@
   }
   // size a canvas to CSS pixels x device pixels, and hand back a cleared context in CSS units. Only touches width/height when they change.
   function sizeCanvas(cv, w, h) {
-    var d = window.devicePixelRatio || 1, W = Math.round(w * d), H = Math.round(h * d);
+    var d = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(w * d), H = Math.round(h * d);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     cv.style.height = h + 'px';
     var g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
@@ -99,6 +99,8 @@
   }
   function dropSource() { if (T.src) { T.src.onended = null; try { T.src.stop(); } catch (e) {} T.src = null; } }
 
+  function setPlayLabel(on) { document.body.classList.toggle('playing', !!on); setLabel(on); }
+  function setLabel(on) { $('tpPlay').textContent = $('gmPlay').textContent = on ? 'Pause' : 'Play'; }
   function status(msg) { $('tpStatus').textContent = msg; }
   function refreshStatus() {
     var f = S.files[S.cur];
@@ -110,22 +112,27 @@
   function play(from) {
     dropSource(); T.t0 = from; T.rate = S.rate; T.touched = true;
     var buf = currentAudio();
-    if (buf) {
+    if (buf && from * S.rate / 1000 < buf.duration - 0.02) {      // past the end of the audio the clock runs silently
       var c = audioCtx(); if (c.state === 'suspended') c.resume();
       var src = c.createBufferSource(); src.buffer = buf; src.playbackRate.value = S.rate; src.connect(c.destination);
       src.start(0, Math.max(0, from * S.rate / 1000));           // file position = timeline time x rate
-      src.onended = function () { if (T.src === src) finish(); };
+      src.onended = function () {                               // the audio ran out, maybe before the chart did
+        if (T.src !== src) return;
+        var t = nowMs();
+        if (t >= songEnd() - 50) { finish(); return; }
+        T.src = null; T.t0 = t; T.wall0 = performance.now();
+      };
       T.src = src; T.ctxStart = c.currentTime;
     } else T.wall0 = performance.now();
-    T.playing = true; $('tpPlay').textContent = 'Pause';
+    T.playing = true; setPlayLabel(true);
     if (!raf) raf = requestAnimationFrame(tick);
   }
   function pause() {
     if (!T.playing) return;
-    T.t = clamp(nowMs(), 0, songEnd()); dropSource(); T.playing = false; $('tpPlay').textContent = 'Play';
+    T.t = clamp(nowMs(), 0, songEnd()); dropSource(); T.playing = false; setPlayLabel(false);
     cancelAnimationFrame(raf); raf = 0; frame(T.t);
   }
-  function finish() { T.t = songEnd(); dropSource(); T.playing = false; $('tpPlay').textContent = 'Play'; cancelAnimationFrame(raf); raf = 0; frame(T.t); }
+  function finish() { T.t = songEnd(); dropSource(); T.playing = false; setPlayLabel(false); cancelAnimationFrame(raf); raf = 0; frame(T.t); }
   function seekTo(t) {
     t = clamp(t, 0, songEnd()); T.touched = true;
     if (T.playing) play(t); else { T.t = t; frame(t); }
@@ -135,7 +142,9 @@
   function follow(t) {
     if (!T.playing || S.dragging || !$('tpFollow').checked) return;
     var v = S.view, span = v[1] - v[0];
-    if (t < v[0] || t > v[0] + span * 0.9) M.setView(t - span * 0.1, t - span * 0.1 + span);
+    if (t >= v[0] && t <= v[0] + span * 0.9) return;
+    var v0 = clamp(t - span * 0.1, 0, Math.max(0, geo.total - span));
+    if (Math.abs(v0 - v[0]) > 1) M.setView(v0, v0 + span);
   }
   function moveHeads(t) {
     if (!T.touched) return;
@@ -149,7 +158,7 @@
     var txt = mmss(t, true); if (txt !== lastTime) { lastTime = txt; $('tpTime').textContent = txt; }
     var sv = Math.round(clamp(t / songEnd(), 0, 1) * 1000); if (sv !== lastSeek) { lastSeek = sv; $('tpSeek').value = sv; }
   }
-  function frame(t) { moveHeads(t); readout(t); follow(t); if (hw.open) drawHighway(t); }
+  function frame(t) { moveHeads(t); moveHealthHead(t); readout(t); follow(t); if (hw.open && !$('gamePanel').classList.contains('sec-off')) drawHighway(t); }
   function tick() {
     raf = 0; if (!T.playing) return;
     var t = nowMs(); T.t = t;
@@ -159,20 +168,26 @@
   }
 
   $('tpPlay').addEventListener('click', function () { if (!S.a) return; if (T.playing) pause(); else play(T.t >= songEnd() - 50 ? 0 : T.t); });
-  $('tpStop').addEventListener('click', function () { dropSource(); T.playing = false; T.t = 0; $('tpPlay').textContent = 'Play'; cancelAnimationFrame(raf); raf = 0; frame(0); });
+  $('tpStop').addEventListener('click', function () { dropSource(); T.playing = false; T.t = 0; setPlayLabel(false); cancelAnimationFrame(raf); raf = 0; frame(0); });
   $('tpSeek').addEventListener('input', function () { seekTo(+this.value / 1000 * songEnd()); });
   window.addEventListener('mania-seek', function (e) { seekTo(e.detail); });
   document.addEventListener('keydown', function (e) {
-    if (/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+    var el = document.activeElement;
+    if (/SELECT|TEXTAREA|BUTTON/.test(el.tagName) || (el.tagName === 'INPUT' && !/range|checkbox/.test(el.type)) || el.closest('dialog') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Space') { e.preventDefault(); $('tpPlay').click(); }
     else if (e.key === 'f') $('fit').click();
   });
 
+  // a mouse or touch click must not leave focus on a button or slider, or Space presses it again instead of playing
+  document.addEventListener('click', function (e) { var b = e.detail > 0 && e.target.closest('button'); if (b && !b.closest('dialog')) b.blur(); });
+  document.addEventListener('pointerup', function (e) { if (e.target.matches('input[type=range], input[type=checkbox]')) e.target.blur(); });
+
   // audio arrives from ui.js once per file in an .osz; decode now, in the background, keyed by file name
-  window.addEventListener('mania-load-start', function () { audio.gen++; audio.buf = {}; dropSource(); T.playing = false; $('tpPlay').textContent = 'Play'; });
+  window.addEventListener('mania-load-start', function () { audio.gen++; audio.buf = {}; dropSource(); T.playing = false; setPlayLabel(false); });
   window.addEventListener('mania-audio-bytes', function (e) {
     var gen = audio.gen, d = e.detail;
-    audioCtx().decodeAudioData(d.bytes).then(function (b) { if (gen === audio.gen) { audio.buf[d.name] = b; refreshStatus(); } })
+    var job = window.__fx && __fx.start('Loading audio'); $('tpPlay').classList.add('loading');
+    audioCtx().decodeAudioData(d.bytes).finally(function () { $('tpPlay').classList.remove('loading'); if (job) job.end('Audio ready'); }).then(function (b) { if (gen === audio.gen) { audio.buf[d.name] = b; refreshStatus(); if (T.playing && !T.src && currentAudio() === b) play(nowMs()); } })
       .catch(function (err) { if (gen === audio.gen) status('Audio decode failed: ' + err.message); });
   });
 
@@ -191,12 +206,12 @@
   // when each note is pressed and released: perfectly (autoplay) or as the replay did it
   function hwHits() {
     var a = S.a, n = a.notes, N = n.length, rep = hw.mode === 'replay' && replayReady();
-    hw.useReplay = rep; hw.hs = new Float64Array(N); hw.he = new Float64Array(N); hw.ev = null;
+    hw.useReplay = rep; hw.hp = rep ? I.healthGraph(a, judged, a.info.hp || 5).points : null; hw.hs = new Float64Array(N); hw.he = new Float64Array(N); hw.ev = null;
     for (var i = 0; i < N; i++) {
       var note = n[i], o = rep ? judged[i] : null, hs, he;
       if (!rep) { hs = note.t; he = note.ln ? note.e : note.t; }
       else {
-        hs = o.err == null ? NaN : note.t + o.err / a.rate;
+        hs = o.err == null || o.g === 'miss' ? NaN : note.t + o.err / a.rate;
         he = !note.ln ? hs : isNaN(hs) ? NaN : o.tailErr == null ? note.e : note.e + o.tailErr / a.rate;
       }
       hw.hs[i] = hs; hw.he[i] = he;
@@ -205,8 +220,8 @@
     var ev = [];                                                  // every judgement with its time, for combo and running accuracy
     n.forEach(function (note, i) {
       var o = judged[i], hsT = isNaN(hw.hs[i]) ? note.t + 100 : hw.hs[i];
-      if (o.lazer) { ev.push([hsT, o.g, o.headPts]); if (o.tailG) ev.push([isNaN(hw.he[i]) ? note.e + 100 : hw.he[i], o.tailG, o.tailPts]); }
-      else ev.push([hsT, o.final || o.g, o.pts]);
+      if (o.lazer) { if (o.g) ev.push([hsT, o.g, o.headPts]); if (o.tailG) ev.push([isNaN(hw.he[i]) ? note.e + 100 : hw.he[i], o.tailG, o.tailPts]); }
+      else if (o.final || o.g) ev.push([hsT, o.final || o.g, o.pts]);
     });
     ev.sort(function (x, y) { return x[0] - y[0]; });
     var cum = 0, combo = 0;
@@ -233,18 +248,19 @@
     for (k = lo; k < order.length; k++) {
       var i = order[k], n = notes[i]; if (n.t > edge) break;
       var hs = hw.hs[i], he = hw.he[i], hit = hs <= t, col = colors[n.cls] || colors.none;
+      var judgedNote = hw.useReplay && !!judged[i].g;               // a partial replay leaves later notes unjudged
       var x = x0 + n.col * laneW + 6, nw = laneW - 12, yHead = hitY - (n.t - t) * ppm, litCol = hw.useReplay ? GRADE_COL[judged[i].g] : '#ffffff';
       if (n.ln) {
         if (hit && t > he) continue;
         var yTail = hitY - (n.e - t) * ppm, held = hit && t <= he, yb = held ? hitY : yHead;
         if (yTail < h && yb > 0) { g.globalAlpha = 0.45; g.fillStyle = col; g.fillRect(x + nw * 0.18, yTail, nw * 0.64, Math.max(2, yb - yTail)); g.globalAlpha = 1; g.fillRect(x, yTail - 3, nw, 6); }
         if (held) lit[n.col] = litCol;
-        var gone = !hit && hw.useReplay && isNaN(hs) && t > n.t + 120;
+        var gone = !hit && judgedNote && isNaN(hs) && t > n.t + 120;
         if (!hit || held) { g.globalAlpha = gone ? 0.35 : 1; g.fillStyle = gone ? '#ff556e' : col; g.fillRect(x, (held ? hitY : yHead) - 7, nw, 14); g.globalAlpha = 1; }
       } else {
         if (hit) { if (t - hs < 90) lit[n.col] = litCol; continue; }
         if (yHead < -10 || yHead > h) continue;
-        var missed = hw.useReplay && isNaN(hs) && t > n.t + 120;
+        var missed = judgedNote && isNaN(hs) && t > n.t + 120;
         g.globalAlpha = missed ? 0.35 : 1; g.fillStyle = missed ? '#ff556e' : col; g.fillRect(x, yHead - 7, nw, 14);
         if (!missed) { g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x, yHead - 7, nw, 2); }
         g.globalAlpha = 1;
@@ -255,6 +271,15 @@
       g.fillStyle = lit[c] || 'rgba(255,255,255,.16)'; g.fillRect(x0 + c * laneW + 5, hitY - 3, laneW - 10, 6);
     }
     g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(x0, hitY + 3, laneW * 4, 1);
+
+    // HP bar: the replay's simulated health, or the prediction
+    var hpNow = hw.useReplay ? H.sampleAt(hw.hp, t, 'hp') : health ? H.sampleAt(health.points, t, 'mid') : null;
+    if (hpNow != null) {
+      var bx = Math.min(w - 12, x0 + laneW * 4 + 8), bh = hitY * 0.6;
+      g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(bx, hitY - bh, 8, bh);
+      g.fillStyle = hpColor(hpNow); g.fillRect(bx, hitY - bh * hpNow, 8, bh * hpNow);
+      g.fillStyle = '#a9a1be'; g.font = MONO; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText('HP', bx + 4, hitY + 4);
+    }
 
     // HUD
     g.fillStyle = '#a9a1be'; g.font = MONO; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(mmss(t, true), 10, 10);
@@ -271,8 +296,15 @@
   }
   function setGameOpen(on) {
     hw.open = on; $('gamePanel').hidden = !on; $('tpGame').setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) { hwLayout(); hwHits(); drawHighway(T.playing ? nowMs() : T.t); $('gamePanel').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    if (on) {
+      hwLayout(); hwHits();
+      if (!T.touched && S.a) seekTo(Math.max(0, S.a.firstT - 1500));
+      drawHighway(T.playing ? nowMs() : T.t); $('gamePanel').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   }
+  $('gmPlay').addEventListener('click', function () { $('tpPlay').click(); });
+  $('gmBack').addEventListener('click', function () { if (S.a) seekTo((T.playing ? nowMs() : T.t) - 5000); });
+  $('gmFwd').addEventListener('click', function () { if (S.a) seekTo((T.playing ? nowMs() : T.t) + 5000); });
+  $('gmCanvas').addEventListener('click', function () { $('tpPlay').click(); });
   function updateGameStatus() {
     var ok = replayReady(), opt = $('gmMode').querySelector('option[value="replay"]');
     opt.disabled = !ok; if (!ok && hw.mode === 'replay') { hw.mode = 'auto'; $('gmMode').value = 'auto'; }
@@ -282,6 +314,57 @@
   $('gmSpeed').addEventListener('input', function () { hw.speed = +this.value; $('gmSpeedOut').textContent = hw.speed + ' (' + Math.round(approachMs()) + ' ms)'; if (hw.open && !T.playing) drawHighway(T.t); });
   $('gmMode').addEventListener('change', function () { hw.mode = this.value; hwHits(); updateGameStatus(); if (hw.open && !T.playing) drawHighway(T.t); });
   $('gmSpeedOut').textContent = hw.speed + ' (' + Math.round(approachMs()) + ' ms)';
+
+  /* ---------------- health prediction ---------------- */
+  var health = null, healthTimer = 0, healthLevel = 6;
+  try { healthLevel = +localStorage.getItem('mania-health-level') || 6; } catch (e) {}
+  function hpColor(v) { return v > 0.5 ? '#a6e64c' : v > 0.2 ? '#ffcc22' : '#ff556e'; }
+  function hasProfile() { return !!(profile && S.a && profile.ceil.length === S.a.skills.length); }
+  function scheduleHealth() { health = null; clearTimeout(healthTimer); healthTimer = setTimeout(computeHealth, 80); }
+  function computeHealth() {
+    var a = S.a; if (!a) return;
+    var mode = $('hpSource'), opt = mode.querySelector('option[value="profile"]');
+    opt.disabled = !hasProfile(); if (opt.disabled) mode.value = 'level';
+    var mine = mode.value === 'profile';
+    $('hpLevel').disabled = mine; $('hpLevelOut').textContent = mine ? 'from profile' : healthLevel.toFixed(1) + '★';
+    health = H.predict(a, { ceil: mine ? profile.ceil : a.skills.map(function () { return healthLevel; }), outcomes: mine ? profile.outcomes : null });
+    var pct = health.failChance * 100;
+    $('hpVerdict').innerHTML = 'Fail chance <b class="num" style="color:' + hpColor(1 - health.failChance) + '">' + (pct > 0 && pct < 1 ? '<1' : pct > 99 && pct < 100 ? '>99' : Math.round(pct)) + '%</b>' +
+      (health.failAt != null ? ' (typically around ' + mmss(health.failAt) + ')' : '') + ' · typical lowest HP <b class="num">' + Math.round(health.medianMin * 100) + '%</b> · chart HP ' + health.hp;
+    $('hpDanger').hidden = !health.worst;
+    if (health.worst) $('hpDanger').textContent = 'Most draining stretch: ' + mmss(health.worst.t0) + '–' + mmss(health.worst.t1);
+    $('hpMethod').textContent = 'An estimate from ' + health.runs + ' simulated attempts using the lazer mania health rules. ' +
+      (mine ? (health.personal ? 'Judgement odds come from your saved replays, filled in with an assumed curve where they have little data.' : 'Uses your fitted skill limits with an assumed judgement curve.')
+        : 'Assumes every skill limit equals the level above, with an assumed (not measured) judgement curve. Fit a player profile from replays for a personal prediction.');
+    drawHealth(); if (hw.open && !T.playing) drawHighway(T.t);
+  }
+  function healthX(t, w) { return 34 + clamp(t / songEnd(), 0, 1) * (w - 42); }
+  function drawHealth() {
+    var cv = $('hpCanvas'), w = cv.clientWidth; if (!health || !w) return;
+    var h = 150, g = sizeCanvas(cv, w, h), pts = health.points;
+    function Y(v) { return 8 + (1 - v) * (h - 26); }
+    g.font = MONO; g.textBaseline = 'middle'; g.textAlign = 'right';
+    [0, 0.5, 1].forEach(function (v) { g.fillStyle = 'rgba(180,170,210,.2)'; g.fillRect(34, Y(v), w - 42, 1); g.fillStyle = '#a9a1be'; g.fillText(v * 100 + '%', 30, Y(v)); });
+    if (health.worst) { g.fillStyle = 'rgba(255,85,110,.14)'; g.fillRect(healthX(health.worst.t0, w), Y(1), Math.max(2, healthX(health.worst.t1, w) - healthX(health.worst.t0, w)), Y(0) - Y(1)); }
+    function path(key, reverse) { for (var i = 0; i < pts.length; i++) { var p = pts[reverse ? pts.length - 1 - i : i]; g.lineTo(healthX(p.t, w), Y(p[key])); } }
+    g.beginPath(); path('high'); path('low', true); g.closePath(); g.fillStyle = 'rgba(113,200,255,.18)'; g.fill();
+    g.beginPath(); path('mid'); g.strokeStyle = '#71c8ff'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#a9a1be'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillText('0:00', 34, h - 4); g.textAlign = 'right'; g.fillText(mmss(songEnd()), w - 8, h - 4);
+    moveHealthHead(T.t);
+  }
+  function moveHealthHead(t) {
+    var w = $('hpCanvas').clientWidth; $('hpHead').hidden = !(T.touched && w);
+    if (T.touched && w) $('hpHead').style.transform = 'translateX(' + healthX(t, w).toFixed(1) + 'px)';
+  }
+  $('hpSource').addEventListener('change', computeHealth);
+  $('hpLevel').value = healthLevel;
+  $('hpLevel').addEventListener('input', function () {
+    healthLevel = +this.value; $('hpLevelOut').textContent = healthLevel.toFixed(1) + '★';
+    try { localStorage.setItem('mania-health-level', healthLevel); } catch (e) {}
+    scheduleHealth();
+  });
+  $('hpCanvas').addEventListener('click', function (e) { var r = this.getBoundingClientRect(); seekTo((e.clientX - r.left - 34) / (r.width - 42) * songEnd()); });
+  $('hpDanger').addEventListener('click', function () { var d = health && health.worst; if (!d) return; M.setView(d.t0 - 1000, d.t1 + 1000); seekTo(d.t0 - 1000); $('h-tl').scrollIntoView({ behavior: 'smooth' }); });
 
   /* ---------------- radar: compare chart and player limits ---------------- */
   function legendHtml() {
@@ -402,7 +485,7 @@
     if (profile.evidence.some(function (v) { return v < 10; })) $('playerVerdictMore').innerHTML += '<br>Not enough evidence for: ' + a.skills.filter(function (k, i) { return profile.evidence[i] < 10; }).map(function (k) { return esc(k.name); }).join(', ') + '.';
   }
   function renderProfile() {
-    computeWeak();
+    computeWeak(); scheduleHealth();
     if (!profile) { $('profileResult').innerHTML = '<p class="method">No fitted profile yet. Judge one or more replays, then fit a profile; it shows up on the radar as the dotted outline.</p>'; updateRadar(); return; }
     var a = S.a;
     $('profileResult').innerHTML = '<table class="tool-table"><thead><tr><th>Skill</th><th>Breaking point</th><th>Evidence</th></tr></thead><tbody>' +
@@ -415,7 +498,7 @@
   /* Rebuild profiles from stored replays so engine and judgement updates can be applied later. */
   var shown = 0, outcomeSamples = [];
   function drawHistory(mine) {
-    var cv = $('profileHistory'), w = cv.clientWidth || 500, h = 100, d = window.devicePixelRatio || 1;
+    var cv = $('profileHistory'), w = cv.clientWidth || 500, h = 100, d = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = Math.round(w * d); cv.height = Math.round(h * d);
     var g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
     var xs = mine.slice().sort(function (a, b) { return a.date.localeCompare(b.date); }).slice(-50);
@@ -427,7 +510,7 @@
     g.fillStyle = '#a9a1be'; g.font = '10px sans-serif'; g.fillText('100%', 10, 10); g.fillText((xs[0].date || '').slice(0, 10), 10, h - 4); g.textAlign = 'right'; g.fillText((xs[xs.length - 1].date || '').slice(0, 10), w - 10, h - 4);
   }
   function drawSkillHistory(snapshots, skillNames) {
-    var cv = $('skillHistory'), legend = $('skillHistoryLegend'), w = cv.clientWidth || 500, h = 120, d = window.devicePixelRatio || 1;
+    var cv = $('skillHistory'), legend = $('skillHistoryLegend'), w = cv.clientWidth || 500, h = 120, d = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = Math.round(w * d); cv.height = Math.round(h * d);
     var g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
     var colors = ['#71c8ff','#ff83bd','#a6e64c','#ffc66e','#b79cff','#4fd1a5','#ff8a70','#d8d2e6','#93a4ff','#e5a3ff'];
@@ -520,6 +603,7 @@
       await ManiaStore.putProfile(name, profile).catch(function () {});
     }
     $('profileStatus').textContent = profile ? (bins.length ? 'Fitted from ' + used + ' of ' + included.length + ' included plays (' + mine.length + ' total).' : 'Using the imported saved profile; no included replay data to refit.') : '';
+    $('playerCard').hidden = $('historyBlock').hidden = !mine.length;
     renderPlayerCard(mine, name || ''); drawHistory(mine);
     var orderedPlays = playBins.slice().reverse(), snapshots = [], cumulative = [], stride = Math.max(1, Math.ceil(orderedPlays.length / 8));
     orderedPlays.forEach(function (x, i) { cumulative = cumulative.concat(x.bins); if ((i + 1) % stride === 0 || i === orderedPlays.length - 1) if (cumulative.length) snapshots.push({ date: x.date, ceil: PF.fit(cumulative, skills).ceil }); });
@@ -555,7 +639,7 @@
 
   /* ---------------- replay: multiple files, automatic pairing, partial-play support ---------------- */
   function drawMetric(canvas, points, maxValue, series) {
-    var w = canvas.clientWidth || 460, h = 110, d = window.devicePixelRatio || 1;
+    var w = canvas.clientWidth || 460, h = 110, d = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
     var g = canvas.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
     g.strokeStyle = 'rgba(180,170,210,.25)'; g.lineWidth = 1; g.beginPath(); g.moveTo(8, 8); g.lineTo(8, h - 8); g.lineTo(w - 8, h - 8); g.stroke();
@@ -570,6 +654,7 @@
     });
   }
   function renderReplayInsights(a, result) {
+    $('replayInsights').hidden = false;
     var hp = I.healthGraph(a, result.per, a.info.hp || 5), fatigue = I.fatigue(a);
     drawMetric($('replayHealth'), hp.points, 1, [{ values: hp.points.map(function (p) { return p.hp; }), color: '#a6e64c' }]);
     drawMetric($('fatigueGraph'), fatigue.left, 1.5, [
@@ -612,15 +697,21 @@
     try {
       for (var i = 0; i < files.length; i++) replayQueue.push({ name: files[i].name, buffer: await files[i].arrayBuffer() });
       replayBuf = replayQueue[0].buffer;
+      $('judgeReplay').hidden = false;
       if (auto) openTab('replay');
       $('replayStatus').textContent = replayQueue.length + ' replay' + (replayQueue.length === 1 ? '' : 's') + ' loaded. Each will be matched to the available chart set and mod rate.';
       if (auto) { $('h-tools').scrollIntoView({ behavior: 'smooth', block: 'start' }); judgeQueue(); }
     } catch (e) { $('replayStatus').textContent = e.message; }
   }
-  $('replayFile').addEventListener('change', function () { takeReplays(Array.prototype.slice.call(this.files), false); this.value = ''; });
+  $('replayFile').addEventListener('change', function () { takeReplays(Array.prototype.slice.call(this.files), true); this.value = ''; });
   window.addEventListener('mania-replay-file', function (e) { takeReplays(Array.isArray(e.detail) ? e.detail : [e.detail], true); });
 
   async function judgeNow(buffer, quiet) {
+    var job = window.__fx && __fx.start('Judging replay');
+    if (job) await job.painted;
+    try { return await judgeInner(buffer, quiet); } finally { if (job) job.end(); }
+  }
+  async function judgeInner(buffer, quiet) {
     var out = $('judgeResult');
     try {
       replayBuf = buffer || replayBuf;
@@ -770,7 +861,7 @@
     } catch (e) { $('exportStatus').textContent = e.message; }
   });
 
-  /* ---------------- timeline extras: pinned tooltip, skill toggles, URL state, low FX ---------------- */
+  /* ---------------- timeline extras: pinned tooltip, skill toggles, URL state ---------------- */
   var tip = $('tip'), pinned = false;
   tip.style.pointerEvents = 'auto';
   tip.addEventListener('click', function () { pinned = !pinned; tip.style.borderColor = pinned ? 'var(--accent)' : 'var(--axis)'; });
@@ -791,16 +882,6 @@
   var hashTimer = 0;
   function writeHash() { if (S.a) try { history.replaceState(null, '', '#t=' + Math.round(S.view[0]) + '-' + Math.round(S.view[1]) + '&r=' + S.rate + '&d=' + S.cur); } catch (e) {} }
 
-  (function () {      // Low FX toggle. The CSS lives under html[data-quality="low"] in index.html; a script in <head> applies the saved choice early.
-    var b = $('lowFx'), root = document.documentElement;
-    if (!b) return;
-    function apply(on) { if (on) root.setAttribute('data-quality', 'low'); else root.removeAttribute('data-quality'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-    apply(root.getAttribute('data-quality') === 'low');
-    b.addEventListener('click', function () {
-      var on = root.getAttribute('data-quality') !== 'low'; apply(on);
-      try { localStorage.setItem('mania-low-fx', on ? '1' : '0'); } catch (e) {}
-    });
-  })();
 
 
   // Local preferences and recent charts survive reloads. Chart text is stored once by content hash.
@@ -853,7 +934,7 @@
     if (S.files !== lastFiles) { lastFiles = S.files; $('cmpWith').value = ''; }     // a new file set invalidates the compare choice
     // a new rate rescales timeline time: keep the same spot in the song instead of the same number of ms
     var song = (T.playing ? nowMs() : T.t) * T.rate, was = T.playing;
-    dropSource(); T.playing = false; $('tpPlay').textContent = 'Play'; cancelAnimationFrame(raf); raf = 0;
+    dropSource(); T.playing = false; setPlayLabel(false); cancelAnimationFrame(raf); raf = 0;
     if (fresh) {
       T.t = 0; T.touched = false; head.hidden = true; headVis = false; ovHead.hidden = true; judged = []; judgedFor = null;
       if (hw.mode === 'replay') { hw.mode = 'auto'; $('gmMode').value = 'auto'; }
@@ -883,6 +964,6 @@
     }
   });
 
-  window.addEventListener('resize', function () { requestAnimationFrame(function () { refreshGeo(); hwLayout(); drawOvNotes(); drawNotes(); if (hw.open && !T.playing) drawHighway(T.t); if (T.touched) moveHeads(T.t); }); });
+  window.addEventListener('resize', function () { requestAnimationFrame(function () { refreshGeo(); hwLayout(); drawOvNotes(); drawNotes(); drawHealth(); if (hw.open && !T.playing) drawHighway(T.t); if (T.touched) moveHeads(T.t); }); });
   window.ManiaAddon = { refresh: function () { M.setView(S.view[0], S.view[1]); } };
 })();

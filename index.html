@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>try{if(localStorage.getItem("mania-low-fx")==="1")document.documentElement.setAttribute("data-quality","low");}catch(e){}</script>
 <title>Mania chart breakdown</title>
 <meta name="claude:search" content="A 4K osu!mania chart analyzer. Drop an .osz, .osu or .osr file (multiple replays are supported) and it shows per-skill difficulty ratings (stream, jumpstream, handstream, jacks, chordjack, stamina, long notes, release, SV, rhythm), a zoomable strain timeline with hand and column strain lanes, note lanes, the hardest sections, and chart statistics. Dark dashboard for rhythm game players; also called a star rating breakdown or chart difficulty visualizer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -119,39 +118,10 @@ body {
     radial-gradient(920px 520px at 14% -8%, rgba(255, 102, 170, 0.10), transparent 62%),
     radial-gradient(760px 480px at 90% 4%, rgba(136, 102, 238, 0.10), transparent 60%),
     linear-gradient(180deg, #161321 0%, var(--bg) 38%, var(--bg-deep) 100%);
-  background-attachment: fixed;
   overflow-x: clip;
 }
 
-/* osu!lazer drifting triangle field (GPU-composited; height covers full loop shift) */
-body::before, body::after {
-  content: "";
-  position: fixed;
-  top: 0; left: 0; right: 0;
-  pointer-events: none;
-  z-index: 0;
-  will-change: transform;
-}
-body::before {
-  height: calc(100vh + 320px);
-  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='320'%20height='320'%20viewBox='0%200%20320%20320'%3E%3Cpolygon%20points='48,22%2092,98%204,98'%20fill='%23ff66aa'%20fill-opacity='0.055'/%3E%3Cpolygon%20points='188,12%20246,112%20130,112'%20fill='%239877f5'%20fill-opacity='0.048'/%3E%3Cpolygon%20points='292,58%20332,127%20252,127'%20fill='%23f4f1fa'%20fill-opacity='0.028'/%3E%3Cpolygon%20points='-28,58%2012,127%20-68,127'%20fill='%23f4f1fa'%20fill-opacity='0.028'/%3E%3Cpolygon%20points='118,138%20182,248%2054,248'%20fill='%23ff66aa'%20fill-opacity='0.036'/%3E%3Cpolygon%20points='262,160%20308,240%20216,240'%20fill='%2366ccff'%20fill-opacity='0.032'/%3E%3Cpolygon%20points='42,226%2078,288%206,288'%20fill='%239877f5'%20fill-opacity='0.042'/%3E%3Cpolygon%20points='204,252%20254,338%20154,338'%20fill='%23f4f1fa'%20fill-opacity='0.025'/%3E%3Cpolygon%20points='204,-68%20254,18%20154,18'%20fill='%23f4f1fa'%20fill-opacity='0.025'/%3E%3C/svg%3E");
-  background-size: 320px 320px;
-  animation: tri-drift-a 38s linear infinite;
-}
-body::after {
-  height: calc(100vh + 440px);
-  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='440'%20height='440'%20viewBox='0%200%20440%20440'%3E%3Cpolygon%20points='112,18%20206,181%2018,181'%20fill='%23ff66aa'%20fill-opacity='0.04'/%3E%3Cpolygon%20points='348,96%20426,231%20270,231'%20fill='%238866ee'%20fill-opacity='0.036'/%3E%3Cpolygon%20points='222,238%20306,383%20138,383'%20fill='%23f4f1fa'%20fill-opacity='0.02'/%3E%3Cpolygon%20points='58,302%20114,399%202,399'%20fill='%2366ccff'%20fill-opacity='0.026'/%3E%3C/svg%3E");
-  background-size: 440px 440px;
-  animation: tri-drift-b 58s linear infinite;
-}
-@keyframes tri-drift-a {
-  from { transform: translate3d(0, 0, 0); }
-  to   { transform: translate3d(0, -320px, 0); }
-}
-@keyframes tri-drift-b {
-  from { transform: translate3d(0, 0, 0); }
-  to   { transform: translate3d(0, -440px, 0); }
-}
+
 
 button, select, input, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--rate-col); outline-offset: 2px; }
@@ -173,7 +143,6 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .top {
   position: sticky; top: 0; z-index: 20;
   background: rgba(20, 17, 29, 0.88);
-  backdrop-filter: blur(12px) saturate(130%);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 28px rgba(0, 0, 0, 0.36);
 }
@@ -227,7 +196,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .brand small::before {
   content: ""; position: absolute; inset: 0; z-index: -1;
   background: var(--surface3); border: 1px solid var(--axis); border-radius: 4px;
-  transform: skewX(-10deg);
+  transform: skewX(-11.31deg);
 }
 
 .spacer { flex: 1; }
@@ -245,7 +214,6 @@ button, select, input, textarea { font: inherit; color: inherit; }
   transition: background-color 110ms var(--ease-hit), border-color 110ms var(--ease-hit), color 110ms var(--ease-hit), transform 110ms var(--ease-pop), box-shadow 140ms var(--ease-hit);
 }
 .btn:hover { background: var(--surface3); border-color: var(--axis); }
-.btn:active { transform: scale(0.96); }
 
 button.btn {
   background: transparent; border-color: transparent;
@@ -255,7 +223,7 @@ button.btn::before {
   background: var(--surface2);
   border: 1px solid var(--line);
   border-radius: 5px;
-  transform: skewX(-10deg);
+  transform: skewX(-11.31deg);
   transition: background-color 110ms var(--ease-hit), border-color 110ms var(--ease-hit), box-shadow 150ms var(--ease-hit);
 }
 button.btn:hover::before {
@@ -402,7 +370,7 @@ main > .card:nth-of-type(4) { animation-delay: 115ms; }
 .card > h2::before {
   content: ""; width: 4px; height: 13px; border-radius: 2px;
   background: var(--accent);
-  transform: skewX(-12deg);
+  transform: skewX(-11.31deg);
   box-shadow: 0 0 8px rgba(255, 102, 170, 0.45);
 }
 .card-b { padding: 13px 18px 18px; }
@@ -442,7 +410,7 @@ main > .card:first-of-type::after {
   content: ""; position: absolute; inset: 0; z-index: -1;
   background: rgba(255, 204, 34, 0.12);
   border: 1px solid rgba(255, 204, 34, 0.42);
-  border-radius: 4px; transform: skewX(-10deg);
+  border-radius: 4px; transform: skewX(-11.31deg);
 }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-left: auto; }
@@ -455,7 +423,7 @@ main > .card:first-of-type::after {
   content: ""; position: absolute; inset: 0; z-index: -1;
   background: rgba(18, 15, 28, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 5px; transform: skewX(-10deg);
+  border-radius: 5px; transform: skewX(-11.31deg);
 }
 .chip b {
   font-family: var(--sans); font-weight: 700; font-size: 16px;
@@ -481,7 +449,7 @@ main.is-fresh .chip:nth-child(7) { animation-delay: calc(132ms * var(--tempo)); 
 
 /* ---------------- skill profile ---------------- */
 .profile { display: grid; grid-template-columns: 400px 1fr; gap: 12px 30px; align-items: start; }
-.radar svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 0 18px rgba(255, 102, 170, 0.08)); }
+.radar svg { width: 100%; height: auto; display: block; }
 
 .skills { display: flex; flex-direction: column; }
 .skill-head, .skill {
@@ -592,7 +560,7 @@ main.is-fresh .skills .skill:nth-child(12) .bar i { animation-delay: calc(258ms 
 }
 .top-tag::before {
   content: ""; position: absolute; inset: 0; z-index: -1;
-  background: var(--accent); border-radius: 3px; transform: skewX(-10deg);
+  background: var(--accent); border-radius: 3px; transform: skewX(-11.31deg);
   box-shadow: 0 0 10px rgba(255, 102, 170, 0.4);
 }
 
@@ -619,7 +587,7 @@ main.is-fresh .skills .skill:nth-child(12) .bar i { animation-delay: calc(258ms 
   background: var(--sr-bg, var(--accent));
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 8px;
-  transform: skewX(-10deg);
+  transform: skewX(-11.31deg);
   box-shadow: 0 0 22px var(--sr-glow, rgba(255, 102, 170, 0.35));
   transition: background-color 180ms var(--ease-hit), box-shadow 180ms var(--ease-hit);
 }
@@ -696,7 +664,6 @@ main.is-fresh .comp b { animation: badge-pop calc(340ms * var(--tempo)) var(--ea
 .tip {
   position: absolute; pointer-events: none; z-index: 5;
   background: rgba(20, 16, 30, 0.96);
-  backdrop-filter: blur(8px);
   border: 1px solid var(--axis);
   border-radius: 8px;
   padding: 9px 12px; font-size: 12.5px; min-width: 184px;
@@ -867,7 +834,6 @@ main label { display: inline-flex; align-items: center; gap: 7px; }
       rgba(255, 102, 170, 0.25) calc(50% + 190px), transparent calc(50% + 190px)
     ),
     rgba(12, 10, 18, 0.9);
-  backdrop-filter: blur(8px);
   border: 2px solid rgba(255, 102, 170, 0.6);
   margin: 12px; border-radius: 14px;
   box-shadow: inset 0 0 60px rgba(255, 102, 170, 0.18);
@@ -902,35 +868,6 @@ main label { display: inline-flex; align-items: center; gap: 7px; }
   .meta h1 { font-size: 21px; }
   .skill-head, .skill { grid-template-columns: 124px 1fr 40px 40px 44px; gap: 6px; padding-left: 8px; padding-right: 6px; }
 }
-/* ---------------- low quality mode ----------------
-   Toggle: the Low FX button sets html[data-quality="low"]. The first rule strips every shadow, glow, blur and filter
-   (including ones added later), then the rules after it put a plain gradient back where a glow carried the look. */
-#lowFx[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); }
-html[data-quality="low"] *,
-html[data-quality="low"] *::before,
-html[data-quality="low"] *::after {
-  box-shadow: none !important;
-  text-shadow: none !important;
-  filter: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-html[data-quality="low"] body {
-  background: linear-gradient(180deg, #161321 0%, var(--bg) 38%, var(--bg-deep) 100%);
-  background-attachment: scroll;
-}
-html[data-quality="low"] body::before,
-html[data-quality="low"] body::after { display: none; }                     /* drifting triangle field */
-html[data-quality="low"] .top { background: rgba(20, 17, 29, 0.97); }       /* was see-through over a blur */
-html[data-quality="low"] .tip { background: rgb(20, 16, 30); }
-html[data-quality="low"] main > .card:first-of-type { background: linear-gradient(112deg, #252035 0%, #1d192a 60%, #241b31 100%); }
-html[data-quality="low"] .lz-mark { background: rgba(20, 17, 29, 0.92); }
-html[data-quality="low"] .comp b::before,
-html[data-quality="low"] .skill .bar i,
-html[data-quality="low"] .seg .btn[aria-pressed="true"]::before {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 62%);
-}
-html[data-quality="low"] .drop.on::before { animation: none; }
 </style>
 <style>
 /* ---------------- compare bar, radar legend, transport, gameplay preview, tool tabs ---------------- */
@@ -991,6 +928,9 @@ html[data-quality="low"] .drop.on::before { animation: none; }
 @media (max-width: 900px) { .shell { display: block; } .side, .side.closed { position: static; width: auto; padding: 12px; } }
 </style>
 <link rel="stylesheet" href="lazer.css">
+<link rel="stylesheet" href="ux.css">
+<link rel="stylesheet" href="tabs.css">
+<link rel="stylesheet" href="theme.css">
 </head>
 <body>
 <header class="top">
@@ -1000,6 +940,7 @@ html[data-quality="low"] .drop.on::before { animation: none; }
     <button class="btn primary" id="pick" type="button">Open .osz / .osu</button>
     <select class="btn" id="diff" aria-label="Difficulty" hidden></select>
     <span class="spacer"></span>
+    <button class="btn more-btn" id="moreBtn" type="button" aria-expanded="false" aria-label="More options">⋯</button>
     <div class="rate" title="Playback rate. Scales every note time like DT or HT.">
       <span>Rate</span>
       <span class="seg">
@@ -1010,13 +951,12 @@ html[data-quality="low"] .drop.on::before { animation: none; }
       <input id="rate" type="range" min="0.5" max="2" step="0.05" value="1" aria-label="Rate">
       <output id="rateOut" class="num">1.00x</output>
     </div>
-    <select class="btn speed-mode" id="speedMode" aria-label="Scroll speed model" title="Choose whether BPM changes count toward scroll speed">
+    <select class="btn more-item speed-mode" id="speedMode" aria-label="Scroll speed model" title="Choose whether BPM changes count toward scroll speed">
       <option value="sv" selected>SV only</option>
       <option value="bpm*sv">BPM × SV</option>
     </select>
-    <button class="btn" id="copy" type="button">Copy summary</button>
-    <button class="btn" id="lowFx" type="button" aria-pressed="false" title="Low quality: removes glow, blur and the drifting background. Saved in this browser.">Low FX</button>
-    <button class="btn" id="shortcutHelp" type="button" aria-haspopup="dialog" title="Keyboard shortcuts">?</button>
+    <button class="btn more-item" id="copy" type="button">Copy summary</button>
+    <button class="btn more-item" id="shortcutHelp" type="button" aria-haspopup="dialog" title="Keyboard shortcuts">?</button>
   </div>
 </header>
 <main>
@@ -1025,7 +965,7 @@ html[data-quality="low"] .drop.on::before { animation: none; }
   <section class="card" aria-labelledby="h-meta">
     <div class="card-b meta">
       <div>
-        <h1 id="h-meta"><span id="mTitle">Loading</span><span id="mDemo" class="demo-tag" hidden>synthetic demo, drop your own chart</span></h1>
+        <h1 id="h-meta"><span id="mTitle">Loading</span><button type="button" id="mDemo" class="demo-tag" hidden>Demo chart. Open your own</button></h1>
         <div class="sub" id="mSub"></div>
       </div>
       <div class="chips" id="mChips"></div>
@@ -1060,15 +1000,6 @@ html[data-quality="low"] .drop.on::before { animation: none; }
 
   <section class="card" aria-labelledby="h-tl">
     <h2 id="h-tl">Timeline</h2>
-    <div class="tl-tools">
-      <div class="heatkey">Strain heat <span class="grad" id="grad"></span><span class="num">0</span><span>to</span><span class="num">9★+</span></div>
-      <div class="legend" id="legend"></div><div id="skillToggles" class="legend" aria-label="Toggle skill lanes"></div>
-      <span class="spacer"></span>
-      <span>Wheel to zoom, drag to pan, double-click to fit</span>
-      <button class="btn" id="fit" type="button">Fit</button>
-      <button class="btn" id="zoomOut" type="button" aria-label="Zoom out">−</button>
-      <button class="btn" id="zoomIn" type="button" aria-label="Zoom in">+</button>
-    </div>
     <div class="transport" id="transport">
       <button class="btn" id="tpPlay" type="button" title="Space also plays and pauses. Pitch rises with rate, like NC.">Play</button>
       <button class="btn" id="tpStop" type="button">Stop</button>
@@ -1076,6 +1007,7 @@ html[data-quality="low"] .drop.on::before { animation: none; }
       <span id="tpTime" class="num">0:00.0</span>
       <label class="chk"><input id="tpFollow" type="checkbox" checked> Follow</label>
       <button class="btn" id="tpGame" type="button" aria-pressed="false" aria-controls="gamePanel">Gameplay preview</button>
+      <span class="zoom"><button class="btn" id="fit" type="button">Fit</button><button class="btn" id="zoomOut" type="button" aria-label="Zoom out">−</button><button class="btn" id="zoomIn" type="button" aria-label="Zoom in">+</button></span>
       <span id="tpStatus" class="tp-status">Click the timeline to place the playhead.</span>
     </div>
     <div class="tl-wrap" id="tlWrap">
@@ -1084,16 +1016,41 @@ html[data-quality="low"] .drop.on::before { animation: none; }
       <canvas id="ov" aria-label="Whole-song overview. Click or drag to move the view."></canvas>
       <div class="tip" id="tip" hidden></div>
     </div>
+    <details class="lanes"><summary>Lanes and colour key</summary>
+    <div class="tl-tools">
+      <div class="heatkey">Strain heat <span class="grad" id="grad"></span><span class="num">0</span><span>to</span><span class="num">9★+</span></div>
+      <div class="legend" id="legend"></div><div id="skillToggles" class="legend" aria-label="Toggle skill lanes"></div>
+      <span>Drag to pan. Scroll or pinch to zoom. Double-click to fit.</span>
+    </div>
+    </details>
   </section>
 
   <section class="card" id="gamePanel" aria-labelledby="h-game" hidden>
     <h2 id="h-game">Gameplay preview</h2>
     <div class="tl-tools">
       <label>Scroll speed <input id="gmSpeed" type="range" min="8" max="35" step="1" value="18"></label><span id="gmSpeedOut" class="num"></span>
+      <button class="btn" id="gmBack" type="button">−5s</button><button class="btn" id="gmPlay" type="button">Play</button><button class="btn" id="gmFwd" type="button">+5s</button>
       <label>Hands <select class="btn" id="gmMode"><option value="auto">Autoplay</option><option value="replay">Replay</option></select></label>
       <span id="gmStatus"></span>
     </div>
     <div class="card-b"><canvas id="gmCanvas" aria-label="Falling-note preview of the chart, in time with the playhead"></canvas></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-health">
+    <h2 id="h-health">Health prediction</h2>
+    <div class="tl-tools">
+      <label>Player <select class="btn" id="hpSource"><option value="level">Set a level</option><option value="profile">My fitted profile</option></select></label>
+      <label>Level <input id="hpLevel" type="range" min="2" max="12" step="0.1" value="6"></label><span id="hpLevelOut" class="num"></span>
+      <button class="btn" id="hpDanger" type="button" hidden></button>
+    </div>
+    <div class="card-b">
+      <p id="hpVerdict"></p>
+      <div style="position:relative;overflow:hidden">
+        <canvas id="hpCanvas" style="display:block;width:100%;height:150px;cursor:pointer" aria-label="Predicted health over the chart: median line with a band from the 10th to the 90th percentile. Click to seek."></canvas>
+        <div id="hpHead" hidden style="position:absolute;left:0;top:0;bottom:18px;width:2px;background:#ff66aa;pointer-events:none"></div>
+      </div>
+      <p id="hpMethod" class="method"></p>
+    </div>
   </section>
 
   <div class="grid">
@@ -1159,12 +1116,12 @@ html[data-quality="low"] .drop.on::before { animation: none; }
       <div class="tab-pane" data-pane="replay">
         <div class="tl-tools" style="padding:0">
           <label>Replay(s) <input id="replayFile" type="file" accept=".osr" multiple></label>
-          <span class="method">Drop several .osr files together; each is matched to a loaded 4K difficulty and its mod rate.</span>
-          <button class="btn" type="button" id="judgeReplay">Judge replay</button>
+          <span class="method">Each replay is judged as soon as you choose it, and matched to a loaded 4K difficulty.</span>
+          <button class="btn" type="button" id="judgeReplay" hidden>Judge again</button>
           <span id="replayStatus">You can also drop an .osr anywhere on the page.</span>
         </div>
         <div id="judgeResult"></div>
-        <div class="insight-grid"><div><h3>Replay health · lazer model</h3><canvas id="replayHealth" height="110"></canvas><div id="healthSummary" class="method"></div></div><div><h3>Hand fatigue · heuristic</h3><canvas id="fatigueGraph" height="110"></canvas><div id="fatigueSummary" class="method"></div></div></div>
+        <div class="insight-grid" id="replayInsights" hidden><div><h3>Replay health · lazer model</h3><canvas id="replayHealth" height="110"></canvas><div id="healthSummary" class="method"></div></div><div><h3>Hand fatigue · heuristic</h3><canvas id="fatigueGraph" height="110"></canvas><div id="fatigueSummary" class="method"></div></div></div>
         <hr class="tool-hr">
         <div class="tl-tools" style="padding:0">
           <label>Player <select class="btn" id="playerPick"></select></label>
@@ -1173,11 +1130,13 @@ html[data-quality="low"] .drop.on::before { animation: none; }
           <label>Import profile <input id="importProfile" type="file" accept=".json"></label>
           <span id="profileStatus"></span>
         </div>
-        <div id="playerCard" class="player-card"></div>
+        <div id="playerCard" class="player-card" hidden></div>
         <div id="profileResult"></div>
+        <div id="historyBlock" hidden>
         <canvas id="profileHistory" height="100"></canvas>
         <p class="sub-h">Estimated skill limits over successive saved plays</p>
         <canvas id="skillHistory" height="120"></canvas><div id="skillHistoryLegend" class="skill-history-legend"></div>
+        </div>
         <div id="weakList" class="weak-list"></div>
         <div id="playerVerdictMore" class="method"></div>
         <div id="playList"></div>
@@ -1229,12 +1188,16 @@ html[data-quality="low"] .drop.on::before { animation: none; }
 <script src="judge.js"></script>
 <script src="profile.js"></script>
 <script src="insights.js"></script>
+<script src="health.js"></script>
 <script src="store.js"></script>
 <script src="calibration.js"></script>
 <script src="zip.js"></script>
 <script src="demo.js"></script>
 <script src="ui.js"></script>
 <script src="addon.js"></script>
-<script src="sidebar.js"></script>
+<div class="mini" id="mini" hidden role="group" aria-label="Playback"><button class="btn" id="miniPlay" type="button">Play</button><input id="miniSeek" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="num" id="miniTime">0:00.0</span><button class="btn" id="miniShow" type="button">Preview</button></div>
+<script src="theme.js"></script>
+<script src="tabs.js"></script>
+<script src="ux.js"></script>
 </body>
 </html>
