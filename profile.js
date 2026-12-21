@@ -7,6 +7,9 @@
   var FLOOR = 0.3;          // accuracy per note once a section is completely beyond the player
   var NEUTRAL = 6;          // breaking point assumed for skills the data says nothing about
   var PRIOR = 2;            // strength of the pull toward NEUTRAL
+  var MIN_CEIL = 0.5;       // sanity clamp for fitted breaking points
+  var MAX_CEIL = 12;
+  var MIN_EVIDENCE = 150;   // weighted demanding notes required before trusting a skill limit
 
   // how close the hardest skills are to this player's breaking points. 1 = right at the edge.
   function load(v, ceil) {
@@ -33,14 +36,14 @@
       var moved = false;
       for (var k = 0; k < K; k++) {
         [1, -1].forEach(function (dir) {
-          var old = ceil[k]; ceil[k] = old * Math.exp(dir * step);
+          var old = ceil[k]; ceil[k] = Math.max(MIN_CEIL, Math.min(MAX_CEIL, old * Math.exp(dir * step)));
           var l = loss(bins, ceil, top, w);
           if (l < best) { best = l; moved = true; } else ceil[k] = old;
         });
       }
       if (!moved) step /= 2;
     }
-    return { ceil: ceil, top: top, w: w, loss: best, evidence: evidence(bins, ceil) };
+    return { ceil: ceil, top: top, w: w, loss: best, evidence: evidence(bins, ceil), minEvidence: MIN_EVIDENCE };
   }
 
   // how much of the demanding bins each skill accounted for. Low = the data says little about that skill.
@@ -69,6 +72,6 @@
     return { perBin: out, limiter: limiter, acc: den ? num / den : 0 };
   }
 
-  var api = { load: load, predict: predict, loss: loss, fit: fit, evidence: evidence, predictChart: predictChart };
+  var api = { load: load, predict: predict, loss: loss, fit: fit, evidence: evidence, predictChart: predictChart, MIN_EVIDENCE: MIN_EVIDENCE, MIN_CEIL: MIN_CEIL, MAX_CEIL: MAX_CEIL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ManiaProfile = api;
 })(typeof self !== 'undefined' ? self : this);

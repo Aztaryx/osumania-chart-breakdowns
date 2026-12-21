@@ -298,7 +298,7 @@
   function updateRadar() {
     var ex = [];
     if (cmp.b && show.b) ex.push({ label: cmp.label, values: cmp.b.skills.map(function (k) { return k.rating; }), dash: '7 5', marker: 'square', width: 2 });
-    if (profile && show.p) ex.push({ label: 'Player limits', values: profile.ceil.slice(), dash: '1.5 5', marker: 'diamond', width: 2.4, hollow: profile.evidence.map(function (v) { return v < 10; }) });
+    if (profile && show.p) ex.push({ label: 'Player limits', values: profile.ceil.slice(), dash: '1.5 5', marker: 'diamond', width: 2.4, hollow: profile.evidence.map(function (v) { return v < minEv(); }) });
     M.setRadarExtras(ex);
     $('radarLegend').innerHTML = legendHtml();
     drawNotes(); drawOvNotes();
@@ -356,6 +356,7 @@
   });
 
   /* ---------------- player profile ---------------- */
+  function minEv() { return (profile && profile.minEvidence) || (PF && PF.MIN_EVIDENCE) || 150; }
   function binsFrom(plays) {
     var bins = [];
     plays.forEach(function (x) { for (var i = 0; i < x.bins.n.length; i++) if (x.bins.n[i]) bins.push({ v: x.vectors.map(function (arr) { return arr[i] || 0; }), n: x.bins.n[i], pts: x.bins.pts[i] }); });
@@ -387,7 +388,7 @@
     if (hasOutcomes) {
       var spread = I.predictSpread(profile.outcomes, profile, a.skills.map(function (k) { return a.series[k.id]; }), counts, profile.scoring, a.binMs);
       $('playerVerdictMore').innerHTML = 'Predicted grade <b>' + spread.grade + '</b> · judgement-based accuracy <b>' + (spread.accuracy * 100).toFixed(2) + '%</b> (range ' + (spread.low * 100).toFixed(1) + '–' + (spread.high * 100).toFixed(1) + '%) · expected misses ' + spread.expectedMiss.toFixed(1) + ' · chance of at least one miss ' + (spread.anyMiss * 100).toFixed(1) + '%. Highest 8-second window miss risk: ' + (spread.worstWindowRisk * 100).toFixed(1) + '%. This is an empirical estimate from saved plays, not an official grade prediction.';
-      var missingSkills = profile.evidence.map(function (v, i) { return v < 10 ? i : -1; }).filter(function (i) { return i >= 0; });
+      var missingSkills = profile.evidence.map(function (v, i) { return v < minEv() ? i : -1; }).filter(function (i) { return i >= 0; });
       var choices = S.files.filter(function (f) { return f.info.ok; }).map(function (f) {
         var ca = E.analyze(f.parsed, S.rate, { speedMode: S.speedMode }), cc = noteCountsFor(ca, profile.scoring), series = ca.skills.map(function (k) { return ca.series[k.id]; });
         var cp = I.predictSpread(profile.outcomes, profile, series, cc, profile.scoring, ca.binMs);
@@ -399,7 +400,7 @@
     } else {
       $('playerVerdictMore').innerHTML = 'Empirical grade, accuracy-range, and miss-risk estimates need at least one included, reconciled replay. Judge a replay within the 5% reconciliation threshold to enable these predictions.';
     }
-    if (profile.evidence.some(function (v) { return v < 10; })) $('playerVerdictMore').innerHTML += '<br>Not enough evidence for: ' + a.skills.filter(function (k, i) { return profile.evidence[i] < 10; }).map(function (k) { return esc(k.name); }).join(', ') + '.';
+    if (profile.evidence.some(function (v) { return v < minEv(); })) $('playerVerdictMore').innerHTML += '<br>Not enough evidence for: ' + a.skills.filter(function (k, i) { return profile.evidence[i] < minEv(); }).map(function (k) { return esc(k.name); }).join(', ') + '.';
   }
   function renderProfile() {
     computeWeak();
@@ -407,7 +408,7 @@
     var a = S.a;
     $('profileResult').innerHTML = '<table class="tool-table"><thead><tr><th>Skill</th><th>Breaking point</th><th>Evidence</th></tr></thead><tbody>' +
       a.skills.map(function (k, i) {
-        var thin = profile.evidence[i] < 10;
+        var thin = profile.evidence[i] < minEv();
         return '<tr><td>' + esc(k.name) + '</td><td class="num">' + (thin ? 'not enough data' : profile.ceil[i].toFixed(2) + '★') + '</td><td class="num">' + profile.evidence[i].toFixed(0) + ' notes</td></tr>';
       }).join('') + '</tbody></table>';
     updateRadar();
