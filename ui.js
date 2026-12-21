@@ -88,6 +88,11 @@
   function notice(msg, err) { var n = $('notice'); n.textContent = msg; n.className = 'notice' + (err ? ' err' : ''); n.hidden = !msg; }
 
   async function loadFiles(list) {
+    var job = window.__fx && Array.prototype.some.call(list, function (f) { return !/\.osr$/i.test(f.name); }) && __fx.start('Reading file'), ok = false;
+    try { if (job) await job.painted; await readFiles(list); ok = !$('notice').classList.contains('err'); }
+    finally { if (job) job.end(ok ? 'Chart ready' : ''); }
+  }
+  async function readFiles(list) {
     notice('');
     if (Array.prototype.some.call(list, function (f) { return !/\.osr$/i.test(f.name); })) window.dispatchEvent(new CustomEvent('mania-load-start'));   // a replay-only drop keeps the chart and its audio
     var entries = [], replays = [], sentAudio = {};
@@ -321,7 +326,7 @@
   function schedule() { if (!pending) { pending = true; requestAnimationFrame(function () { pending = false; draw(); drawOverview(); }); } }
 
   function prep(cv, h) {
-    var dpr = window.devicePixelRatio || 1, w = cv.clientWidth;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2), w = cv.clientWidth;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px'; }
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
     return g;
@@ -335,6 +340,7 @@
 
   function draw() {
     var a = state.a; if (!a) return;
+    var narrow = tl.clientWidth < 600; G.L = narrow ? 80 : 116;     // phones give the chart more of the width
     var g = prep(tl, G.H), w = tl.clientWidth, PW = plotW(), v0 = state.view[0], v1 = state.view[1], span = v1 - v0, pxms = PW / span;
     var b0 = Math.max(0, Math.floor(v0 / BIN) - 1), b1 = Math.min(a.nb - 1, Math.ceil(v1 / BIN) + 1);
     function rowBg(y, h) { g.fillStyle = '#1b1727'; g.fillRect(G.L, y, PW, h); }
@@ -381,7 +387,7 @@
       g.strokeStyle = '#2d2640'; g.beginPath(); g.moveTo(G.L, Math.round(gy) + .5); g.lineTo(G.L + PW, Math.round(gy) + .5); g.stroke();
       label(gv + '★', gy, '#8c82a8', 'right', G.L - 8);
     }
-    label('Composite', G.compY + 9, '#f4f1fa', 'left', 10);
+    label(narrow ? 'Strain' : 'Composite', G.compY + 9, '#f4f1fa', 'left', 10);
     function areaLine(arr, y0, h, vmax, fill, stroke, lw) {
       g.beginPath();
       for (var b = b0; b <= b1; b++) { var xx = clamp(tx((b + 0.5) * BIN), G.L, G.L + PW), yy = y0 + h - clamp(arr[b] / vmax, 0, 1) * h; if (b === b0) g.moveTo(xx, yy); else g.lineTo(xx, yy); }
@@ -415,6 +421,7 @@
       }
       if (hl) { g.strokeStyle = '#ff99c7'; g.lineWidth = 1; g.strokeRect(G.L + .5, y + .5, PW - 1, G.rowH - 1); }
       label(sk.name, y + G.rowH / 2, hl ? '#ff99c7' : '#dcd6ec', 'left', 10);
+      if (narrow) return;
       g.font = FONT; g.fillStyle = hl ? '#ff99c7' : '#a9a1be'; g.textAlign = 'right'; g.fillText(f1(a.skills[i].rating), G.L - 8, y + G.rowH / 2);
     });
 

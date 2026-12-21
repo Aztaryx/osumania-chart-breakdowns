@@ -16,6 +16,7 @@ A browser-based **4K osu!mania chart analyzer**. Load an `.osu` difficulty or an
 - **Audio playback:** play, pause, seek, and follow the playhead when the loaded `.osz` includes the audio file referenced by the selected difficulty.
 - **Replay analysis:** load one or several `.osr` replays together. The app reads the replay rate, matches stable replays by beatmap MD5, and matches full lazer replays by judgement count. Partial replays can be paired to the selected difficulty; ambiguous matches ask you to select a difficulty. The judge leaves notes after a partial replay unjudged instead of turning them into misses.
 - **Results and diagnostics:** show estimated grade, accuracy, combo, judgement counts, reconciliation gap, a lazer-style health simulation, and a clearly labelled per-hand fatigue heuristic.
+- **Health prediction:** before playing, simulates the lazer HP bar over the chart for a chosen skill level or your fitted profile: median and 10–90% HP band, fail chance, typical fail time and the most draining stretch. The gameplay preview shows the same HP bar. The judgement curve used without replay data is an assumption, not a measurement.
 - **Player profiles:** fit from included plays, manually exclude or remove plays, view per-chart/rate/scoring local ranks, player totals and judgement counts, accuracy/skill-limit history, weak sections, and empirical grade/accuracy/miss-risk predictions. “What to play next” ranks charts currently loaded in the app.
 - **Local records:** recent chart list, remembered speed model and tool tab, and full JSON backup/restore of maps, plays (including replay bytes), profiles, recent charts, and settings.
 - **Batch analysis:** analyze multiple `.osu` and `.osz` files in a sortable summary table.
@@ -68,7 +69,7 @@ npm test
 
 The test suite uses Node's built-in test runner, so no package installation is needed. Replay fixture tests use the system `xz` command when available and skip the external decompression check when it is not.
 
-The included tests cover the analysis engine, golden rating snapshots, BPM-aware speed, per-hand/per-column strain, pattern detection, replay parsing and judging, partial replays, modded timing windows, profile fitting, calibration, MD5, health/fatigue/outcome estimates, and backup/restore. The current workspace passes all 50 tests.
+The included tests cover the analysis engine, golden rating snapshots, BPM-aware speed, per-hand/per-column strain, pattern detection, replay parsing and judging, partial replays, modded timing windows, profile fitting, calibration, MD5, health/fatigue/outcome estimates, and backup/restore. The current workspace passes all 53 tests.
 
 ## Project structure
 
@@ -77,7 +78,10 @@ The included tests cover the analysis engine, golden rating snapshots, BPM-aware
 ├── index.html                 Main page and styles
 ├── ui.js                      Chart loading, analysis display, and timeline UI
 ├── addon.js                   Comparison, audio, patterns, replay/profile UI, exports
+├── tabs.js                    Tabs and loading feedback
+├── ux.js, ux.css              Skill row details, mini player, phone layout
 ├── insights.js                Health, fatigue, and judgement-distribution estimates
+├── health.js                  HP prediction by simulation
 ├── engine.js                  4K chart parser and difficulty/strain analysis
 ├── patterns.js                Named pattern detection
 ├── replay.js                  .osr parsing and key-frame decoding

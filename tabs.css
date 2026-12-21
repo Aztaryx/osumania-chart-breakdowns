@@ -1,0 +1,28 @@
+.shell > main { position: relative; }
+.nav { width: 176px; flex: none; position: sticky; top: var(--top-h, 60px); padding: 14px 10px; box-sizing: border-box; }
+.nav-list { position: relative; display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.nav-list button { position: relative; background: none; border: 0; color: var(--ink2); font: inherit; font-weight: 700; text-align: left; padding: 10px 14px; border-radius: 10px; cursor: pointer; white-space: nowrap; }
+.nav-list button:hover { background: rgba(255,255,255,.06); color: var(--ink); }
+.nav-list button[aria-selected="true"] { color: #fff; }
+.nav-pill { position: absolute; left: 0; top: 0; border-radius: 10px; background: #5b3fc4; transition: transform .28s cubic-bezier(.22,1,.36,1); }
+.shell.bar { display: block; }
+.bar .nav { width: auto; z-index: 15; display: flex; justify-content: safe center; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg-deep); }
+.bar .nav-list { flex-direction: row; margin: 0; overflow-x: auto; scrollbar-width: none; }
+.bar main { margin-left: auto; margin-right: auto; }
+@media (max-width: 900px) { .nav-toggle { display: none; } }
+.sec-off { position: absolute !important; left: -300vw; width: 100%; height: 0; overflow: hidden; visibility: hidden; margin: 0 !important; padding: 0 !important; border: 0 !important; }
+.load { position: fixed; inset: 0; z-index: 60; pointer-events: none; visibility: hidden; }
+.load.on { visibility: visible; }
+.load-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; overflow: hidden; }
+.load-bar i { display: block; width: 40%; height: 100%; background: #ff66aa; }
+.load.busy .load-bar i { animation: load-run .9s ease-in-out infinite; }
+.load:not(.busy) .load-bar { display: none; }
+@keyframes load-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.load-card { position: absolute; right: 14px; bottom: calc(84px + env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center; max-width: 80vw; padding: 12px 16px; border-radius: 12px; background: var(--surface2); border-left: 4px solid #ff66aa; font-weight: 700; }
+.load-icon, #tpPlay.loading::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid #ff66aa; }
+.load.busy .load-icon, #tpPlay.loading::before { border-top-color: transparent; animation: spin .7s linear infinite; }
+#tpPlay.loading::before { display: inline-block; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* cheap by default: no live blur, and the background rests during playback */
+.top { background: rgba(20,17,29,.97); }
+.tip { background: rgb(20,16,30); }

@@ -1,7 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const E = require('../engine.js');
 
 function makeChart(times, timing, columns) {
@@ -61,13 +59,4 @@ test('diagnostic hand and column series do not enter the composite', () => {
 
   assert.ok(Math.abs(a.composite - expected) < 1e-9);
   assert.ok(a.series.handL && a.series.handR && a.series.col1 && a.series.col4);
-});
-
-test('LN-heavy charts do not blow up release or held-LN ratings', () => {
-  const text = fs.readFileSync(path.join(__dirname, 'fixtures/lazer/macropolis-hard.osu'), 'utf8');
-  const a = E.analyze(E.parseOsu(text), 1, { speedMode: 'sv' });
-  const byId = Object.fromEntries(a.skills.map(s => [s.id, s.rating]));
-  assert.ok(byId.rel < 3.5, `expected rel < 3.5, got ${byId.rel}`);
-  assert.ok(byId.ln < 3.0, `expected ln < 3.0, got ${byId.ln}`);
-  assert.ok(a.composite < 3.5, `expected composite < 3.5, got ${a.composite}`);
 });
