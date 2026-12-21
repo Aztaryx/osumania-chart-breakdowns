@@ -31,6 +31,7 @@
   };
   var TAU = { stream: 1500, js: 1500, hs: 1500, jack: 1500, cj: 1500, ln: 2000, rel: 2500, rhythm: 2000, sv: 2500 };
   var STAMINA_TAU = 10000;
+  var REL_REF = 10; // releases/s baseline (matches the stream/stamina NPS scale instead of 4)
 
   function pop(m) { return (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1); }
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
@@ -281,8 +282,8 @@
       }
 
       var dln = 0;
-      if (r.held || r.lnMask) {
-        var h = pop(r.held) + pop(r.lnMask);
+      if (r.held) {
+        var h = pop(r.held);
         dln = 4 * Math.pow((Math.max(nps, 2) * (1 + 0.35 * h)) / 14, 1.15);
       }
       ev.ln.push({ t: r.t, d: dln });
@@ -322,7 +323,7 @@
       var rn = upper(relT, a.t + 1000) - upper(relT, a.t - 1001);
       var prox = g <= 15 ? 0.8 : g <= 120 ? 1.4 : 1.0;
       var shortLn = a.len < 120 ? 1.15 : 1;
-      ev.rel.push({ t: a.t, d: 4 * Math.pow(Math.max(rn / 2, 0.5) / 4, 1.15) * prox * shortLn });
+      ev.rel.push({ t: a.t, d: 4 * Math.pow(Math.max(rn / 2, 0.5) / REL_REF, 1.15) * prox * shortLn });
     }
 
     /* series */

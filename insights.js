@@ -131,7 +131,8 @@
 
   function suggestNext(profile, charts, scoring) {
     return (charts || []).map(function (c) {
-      var p = c.prediction, lowEvidence = profile && profile.evidence ? profile.evidence.filter(function (v) { return v < 10; }).length : 0;
+      var minEv = (profile && profile.minEvidence) || 150;
+      var p = c.prediction, lowEvidence = profile && profile.evidence ? profile.evidence.filter(function (v) { return v < minEv; }).length : 0;
       var target = p ? p.accuracy : 0.9, risk = p ? p.worstWindowRisk : 0.5;
       var usefulness = lowEvidence ? Math.min(1, c.skillCoverage || 0) : 0.5;
       return { chart: c, prediction: p, score: (1 - Math.abs(target - 0.88)) * 0.55 + usefulness * 0.25 + (1 - risk) * 0.2 };
