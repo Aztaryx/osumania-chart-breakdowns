@@ -293,7 +293,7 @@
     return chips.filter(function (c) { return c[0] === 'a' || c[0] === 'p' || c[4]; }).map(function (c) {
       var dis = c[0] === 'a' ? ' disabled' : !c[4] ? ' disabled title="Judge a replay and fit a player profile to see where you break"' : '';
       return '<button type="button" class="lg-chip" data-k="' + c[0] + '" aria-pressed="' + (c[3] && c[4]) + '"' + dis + '><svg viewBox="0 0 28 8">' + c[2] + '</svg>' + esc(c[1]) + '</button>';
-    }).join('');
+    }).join('') + ((profile && show.p && profile.evidence.some(function (v) { return v < minEv(); })) ? '<span class="method" style="font-size:11px;margin-left:4px">◇ = low data (&lt;' + minEv() + ' notes)</span>' : '');
   }
   function updateRadar() {
     var ex = [];
@@ -318,6 +318,8 @@
   }
   function computeCompare() {
     var v = $('cmpWith').value, rate = +$('cmpRate').value; cmp.b = null;
+    var rateSel = $('cmpRate');
+    if (rateSel) { rateSel.disabled = !v; if (rateSel.parentElement) rateSel.parentElement.style.opacity = v ? '' : '0.5'; }
     if (v && S.a) {
       var parsed = v === 'same' ? S.parsed : v === 'external' ? cmpExternal.parsed : S.files[+v].parsed;
       cmp.b = E.analyze(parsed, rate, { speedMode: S.speedMode });
@@ -382,12 +384,12 @@
     var main = Object.keys(tally).sort(function (x, y) { return tally[y] - tally[x]; })[0];
     renderWeakList();
     $('playerVerdict').innerHTML = 'Predicted for <b>' + esc(profilePlayer || 'this player') + '</b>: <b class="num">' + (predicted.acc * 100).toFixed(1) + '%</b>' +
-      (profile.scoring ? ' (' + profile.scoring + ' accuracy)' : ' (older profile: fit again to get current scoring)') +
+      (profile.scoring ? ' (' + profile.scoring + ' accuracy, profile curve)' : ' (older profile: fit again to get current scoring)') +
       (weak.length ? '. ' + weak.length + ' stretch' + (weak.length > 1 ? 'es' : '') + ' under 90%, mostly limited by ' + esc(a.skills[+main].name) + ' (shaded red on the timeline).' : '. No stretch is predicted under 90%.');
     var hasOutcomes = !!(profile.outcomes && profile.outcomes.total > 0);
     if (hasOutcomes) {
       var spread = I.predictSpread(profile.outcomes, profile, a.skills.map(function (k) { return a.series[k.id]; }), counts, profile.scoring, a.binMs);
-      $('playerVerdictMore').innerHTML = 'Predicted grade <b>' + spread.grade + '</b> · judgement-based accuracy <b>' + (spread.accuracy * 100).toFixed(2) + '%</b> (range ' + (spread.low * 100).toFixed(1) + '–' + (spread.high * 100).toFixed(1) + '%) · expected misses ' + spread.expectedMiss.toFixed(1) + ' · chance of at least one miss ' + (spread.anyMiss * 100).toFixed(1) + '%. Highest 8-second window miss risk: ' + (spread.worstWindowRisk * 100).toFixed(1) + '%. This is an empirical estimate from saved plays, not an official grade prediction.';
+      $('playerVerdictMore').innerHTML = 'Predicted grade <b>' + spread.grade + '</b> · judgement-based accuracy (from saved note spreads) <b>' + (spread.accuracy * 100).toFixed(2) + '%</b> (range ' + (spread.low * 100).toFixed(1) + '–' + (spread.high * 100).toFixed(1) + '%) · expected misses ' + spread.expectedMiss.toFixed(1) + ' · chance of at least one miss ' + (spread.anyMiss * 100).toFixed(1) + '%. Highest 8-second window miss risk: ' + (spread.worstWindowRisk * 100).toFixed(1) + '%. This is an empirical estimate from saved plays, not an official grade prediction.';
       var missingSkills = profile.evidence.map(function (v, i) { return v < minEv() ? i : -1; }).filter(function (i) { return i >= 0; });
       var choices = S.files.filter(function (f) { return f.info.ok; }).map(function (f) {
         var ca = E.analyze(f.parsed, S.rate, { speedMode: S.speedMode }), cc = noteCountsFor(ca, profile.scoring), series = ca.skills.map(function (k) { return ca.series[k.id]; });
@@ -406,10 +408,10 @@
     computeWeak();
     if (!profile) { $('profileResult').innerHTML = '<p class="method">No fitted profile yet. Judge one or more replays, then fit a profile; it shows up on the radar as the dotted outline.</p>'; updateRadar(); return; }
     var a = S.a;
-    $('profileResult').innerHTML = '<table class="tool-table"><thead><tr><th>Skill</th><th>Breaking point</th><th>Evidence</th></tr></thead><tbody>' +
+    $('profileResult').innerHTML = '<table class="tool-table"><thead><tr><th>Skill</th><th title="Strain where predicted accuracy drops to ~63.5% (~90% accuracy occurs near 68% of this value)">Breaking point (~64% acc)</th><th>Evidence</th></tr></thead><tbody>' +
       a.skills.map(function (k, i) {
-        var thin = profile.evidence[i] < minEv();
-        return '<tr><td>' + esc(k.name) + '</td><td class="num">' + (thin ? 'not enough data' : profile.ceil[i].toFixed(2) + '★') + '</td><td class="num">' + profile.evidence[i].toFixed(0) + ' notes</td></tr>';
+        var thin = profile.evidence[i] < minEv(), evTxt = profile.evidence[i].toFixed(0);
+        return '<tr><td>' + esc(k.name) + '</td><td class="num">' + (thin ? 'not enough data' : profile.ceil[i].toFixed(2) + '★') + '</td><td class="num">' + evTxt + (evTxt === '1' ? ' note' : ' notes') + '</td></tr>';
       }).join('') + '</tbody></table>';
     updateRadar();
   }
@@ -571,14 +573,14 @@
     });
   }
   function renderReplayInsights(a, result) {
-    var hp = I.healthGraph(a, result.per, a.info.hp || 5), fatigue = I.fatigue(a);
+    var hp = I.healthGraph(a, result.per, a.info.hp != null ? a.info.hp : 5), fatigue = I.fatigue(a);
     drawMetric($('replayHealth'), hp.points, 1, [{ values: hp.points.map(function (p) { return p.hp; }), color: '#a6e64c' }]);
     drawMetric($('fatigueGraph'), fatigue.left, 1.5, [
       { values: Array.prototype.slice.call(fatigue.left), color: '#71c8ff' },
       { values: Array.prototype.slice.call(fatigue.right), color: '#ff83bd' }
     ]);
-    $('healthSummary').textContent = (hp.failed ? 'Estimated health reaches zero at ' + mmss(hp.failedAt) + '. ' : 'No estimated fail point. ') + 'Lowest estimated HP ' + (hp.min * 100).toFixed(1) + '%. No passive drain; this is a lazer ruleset simulation.';
-    $('fatigueSummary').textContent = 'Peak hand load: ' + (fatigue.peak * 100).toFixed(1) + '% (' + fatigue.dominant + ' hand). The build/recovery time constants are a configurable heuristic, not an osu! mechanic.';
+    $('healthSummary').textContent = (hp.failed ? 'Estimated health reaches zero at ' + mmss(hp.failedAt) + '. ' : 'No estimated fail point. ') + 'Lowest estimated HP ' + (hp.min * 100).toFixed(1) + '%. No passive drain; experimental lazer simulation (may show false fails).';
+    $('fatigueSummary').textContent = 'Peak hand load: ' + (fatigue.peak * 100).toFixed(1) + '% (' + fatigue.dominant + ' hand, relative to a 6★ reference). The build/recovery time constants are a configurable heuristic, not an osu! mechanic.';
   }
   function replayChartMatch(rep) {
     var h = rep.header, stableHash = h.mapMd5 && !h.isLazer;
@@ -641,11 +643,15 @@
       hwBuild(); updateGameStatus(); if (hw.open) drawHighway(T.playing ? nowMs() : T.t);
       renderReplayInsights(a, result);
       var ok = rec.pct <= 0.05, won = rec.want, inGame = J.accuracy(won, result.mode) * 100;
+      var prevPred = null;
+      if (!result.partial && profile && profilePlayer === rep.header.player && profile.ceil.length === a.skills.length && (!profile.scoring || profile.scoring === result.mode)) {
+        prevPred = PF.predictChart(profile, a.skills.map(function (k) { return a.series[k.id]; }), noteCountsFor(a, result.mode)).acc * 100;
+      }
       var rank = inGame >= 99.95 ? 'SS' : inGame >= 95 ? 'S' : inGame >= 90 ? 'A' : inGame >= 80 ? 'B' : inGame >= 70 ? 'C' : 'D';
       var looks = [['Perfect', '--lz-blue'], ['Great', '--lz-blue'], ['Good', '--lz-lime'], ['Ok', '--lz-lime'], ['Meh', '--lz-yellow'], ['Miss', '--lz-red']];
       var totalStored = won.MAX + won['300'] + won['200'] + won['100'] + won['50'] + won.miss;
       var html = '<div class="res"><div class="res-ring" style="--p:' + inGame.toFixed(2) + '%"><b>' + rank + '</b></div><div class="res-main">' +
-        '<div class="res-acc num">' + inGame.toFixed(2) + '%</div><p><b>' + esc(rep.header.player) + '</b> · ' + rep.header.date.toLocaleString() + ' · ' + rep.header.rate + 'x · ' + rep.header.maxCombo + 'x max combo</p>' +
+        '<div class="res-acc num">' + inGame.toFixed(2) + '%</div><p><b>' + esc(rep.header.player) + '</b> · ' + rep.header.date.toLocaleString() + ' · ' + rep.header.rate + 'x · ' + rep.header.maxCombo + 'x max combo' + (prevPred !== null ? ' · predicted ' + prevPred.toFixed(1) + '% (' + sign(inGame - prevPred, 2) + '%)' : '') + '</p>' +
         '<div class="res-grid">' + J.GRADES.map(function (g, i) { return '<div class="res-j" style="--c:var(' + looks[i][1] + ')"><span>' + looks[i][0] + '</span><b class="num">' + won[g] + '</b><small>page ' + result.counts[g] + '</small></div>'; }).join('') + '</div></div></div>' +
         '<p class="method">The replay header has ' + totalStored + ' judgements. The page judged ' + result.judgements + ', at ' + (result.acc * 100).toFixed(2) + '%; reconciliation differs by ' + rec.offBy + ' (' + (rec.pct * 100).toFixed(2) + '%). ' + (result.partial ? 'This appears to be a partial/failed play; notes after the replay ends are not counted as misses.' : 'The replay covers the full chart.') + '</p>' +
         '<p class="method">' + (result.mode === 'lazer' ? 'Lazer judging: long-note heads and tails count separately; MAX is 305.' : 'Stable judging: one result per long note; MAX and 300 have equal ScoreV1 accuracy weight.') + pairNote + '</p>' +
