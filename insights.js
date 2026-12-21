@@ -128,20 +128,40 @@
 
   /* Outcome model is kernel-smoothed over actual judged notes. It predicts the whole
      judgement spread, not merely average points. Samples are {v:[skill strains], grade}. */
+  var OUT_BINS = 300, OUT_MAX = 3.0, OUT_STEP = OUT_MAX / OUT_BINS;
   function fitOutcomes(samples, ceil) {
-    var clean = [], counts = [0, 0, 0, 0, 0, 0];
+    var counts = [0, 0, 0, 0, 0, 0], total = 0, width = 0.22;
+    var hist = new Array(OUT_BINS + 1), active = [];
     samples.forEach(function (s) {
       var gi = GRADES.indexOf(s.grade);
       if (gi < 0 || !s.v || s.v.length !== ceil.length) return;
       var load = sampleLoad(s.v, ceil);
-      clean.push({ load: load, grade: gi }); counts[gi]++;
+      var bi = Math.max(0, Math.min(OUT_BINS, Math.round(load / OUT_STEP)));
+      if (!hist[bi]) { hist[bi] = [0, 0, 0, 0, 0, 0]; active.push(bi); }
+      hist[bi][gi]++; counts[gi]++; total++;
     });
-    return { samples: clean, counts: counts, total: clean.length, width: 0.22 };
+    // Precompute smoothed probabilities on fixed load buckets so predictSpread() is O(bins), not O(bins * notes).
+    var table = new Array(OUT_BINS + 1), invW = 1 / width;
+    for (var b = 0; b <= OUT_BINS; b++) {
+      var bload = b * OUT_STEP, cs = [0.35, 0.35, 0.25, 0.2, 0.15, 0.2], sum = 1.5;
+      for (var a = 0; a < active.length; a++) {
+        var ai = active[a], d = (ai * OUT_STEP - bload) * invW;
+        if (Math.abs(d) > 4.5) continue;
+        var w = Math.exp(-0.5 * d * d), h = hist[ai];
+        for (var g = 0; g < 6; g++) if (h[g]) { var wg = w * h[g]; cs[g] += wg; sum += wg; }
+      }
+      table[b] = cs.map(function (x) { return Math.round(x / sum * 10000) / 10000; });
+    }
+    return { counts: counts, total: total, width: width, step: OUT_STEP, table: table };
   }
 
   function distributionAt(model, load) {
+    if (model && model.table && model.table.length) {
+      var idx = Math.max(0, Math.min(model.table.length - 1, Math.round(load / (model.step || OUT_STEP))));
+      return model.table[idx];
+    }
     var counts = [0.35, 0.35, 0.25, 0.2, 0.15, 0.2], total = 1.5;
-    if (model && model.samples.length) {
+    if (model && model.samples && model.samples.length) {
       model.samples.forEach(function (s) {
         var d = (s.load - load) / (model.width || 0.22), w = Math.exp(-0.5 * d * d);
         counts[s.grade] += w; total += w;

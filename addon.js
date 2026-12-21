@@ -358,6 +358,38 @@
   });
 
   /* ---------------- player profile ---------------- */
+  var ENGINE_VER = 'ln2-rel10-hp1', analyzeMem = {}, analyzeMemKeys = [], lastHistory = { mine: [], snapshots: [], names: [] };
+  function analyzeCached(parsed, rate, speedMode, key) {
+    if (!key) return E.analyze(parsed, rate, { speedMode: speedMode });
+    var ck = key + '|' + (+rate || 1).toFixed(3) + '|' + speedMode;
+    if (analyzeMem[ck]) return analyzeMem[ck];
+    var res = E.analyze(parsed, rate, { speedMode: speedMode });
+    analyzeMem[ck] = res; analyzeMemKeys.push(ck);
+    if (analyzeMemKeys.length > 60) delete analyzeMem[analyzeMemKeys.shift()];
+    return res;
+  }
+  var toastTimer = 0;
+  function showToast(title, sub, pct, autoHideMs) {
+    var el = $('bgToast'); if (!el) return;
+    clearTimeout(toastTimer); el.hidden = false;
+    el.querySelector('strong').textContent = title || '';
+    el.querySelector('span').textContent = sub || '';
+    var bar = el.querySelector('.import-bar'), fill = el.querySelector('.import-bar i');
+    if (pct == null) bar.style.display = 'none'; else { bar.style.display = ''; fill.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
+    if (autoHideMs) toastTimer = setTimeout(function () { el.hidden = true; }, autoHideMs);
+  }
+  if ($('bgToast')) $('bgToast').addEventListener('click', function () { this.hidden = true; clearTimeout(toastTimer); });
+  function fmtBytes(b) { if (!b) return '0 KB'; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+  function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+  function normTxt(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  async function refreshLibStats() {
+    var el = $('libStats'); if (!el || !window.ManiaStore || !ManiaStore.storageStats) return;
+    try {
+      var st = await ManiaStore.storageStats(), allP = await ManiaStore.listPlays();
+      var unm = allP.filter(function (p) { return p.unmatched; }).length;
+      el.textContent = st.library + ' charts · ' + st.plays + ' plays' + (unm ? ' (' + unm + ' unmatched)' : '') + ' · ' + st.cachedPlays + ' cached' + (st.usageBytes ? ' · ' + fmtBytes(st.usageBytes) : '');
+    } catch (e) {}
+  }
   function minEv() { return (profile && profile.minEvidence) || (PF && PF.MIN_EVIDENCE) || 150; }
   function binsFrom(plays) {
     var bins = [];
@@ -391,8 +423,8 @@
       var spread = I.predictSpread(profile.outcomes, profile, a.skills.map(function (k) { return a.series[k.id]; }), counts, profile.scoring, a.binMs);
       $('playerVerdictMore').innerHTML = 'Predicted grade <b>' + spread.grade + '</b> · judgement-based accuracy (from saved note spreads) <b>' + (spread.accuracy * 100).toFixed(2) + '%</b> (range ' + (spread.low * 100).toFixed(1) + '–' + (spread.high * 100).toFixed(1) + '%) · expected misses ' + spread.expectedMiss.toFixed(1) + ' · chance of at least one miss ' + (spread.anyMiss * 100).toFixed(1) + '%. Highest 8-second window miss risk: ' + (spread.worstWindowRisk * 100).toFixed(1) + '%. This is an empirical estimate from saved plays, not an official grade prediction.';
       var missingSkills = profile.evidence.map(function (v, i) { return v < minEv() ? i : -1; }).filter(function (i) { return i >= 0; });
-      var choices = S.files.filter(function (f) { return f.info.ok; }).map(function (f) {
-        var ca = E.analyze(f.parsed, S.rate, { speedMode: S.speedMode }), cc = noteCountsFor(ca, profile.scoring), series = ca.skills.map(function (k) { return ca.series[k.id]; });
+      var choices = S.files.filter(function (f) { return f.info.ok; }).map(function (f, fi) {
+        var ca = analyzeCached(f.parsed, S.rate, S.speedMode, (f.name || fi) + '|' + (f.info.version || '')), cc = noteCountsFor(ca, profile.scoring), series = ca.skills.map(function (k) { return ca.series[k.id]; });
         var cp = I.predictSpread(profile.outcomes, profile, series, cc, profile.scoring, ca.binMs);
         var coverage = missingSkills.length ? missingSkills.filter(function (k) { var peak = Math.max.apply(null, series[k]); return peak >= profile.ceil[k] * 0.75; }).length / missingSkills.length : 0.5;
         return { name: f.info.title + ' [' + f.info.version + ']', prediction: cp, skillCoverage: coverage };
@@ -493,7 +525,7 @@
     return out;
   }
   async function showPlayer(name) {
-    var turn = ++shown, all = (await ManiaStore.listPlays()).filter(function (p) { return p.osr && p.osu; });
+    var turn = ++shown, allRaw = await ManiaStore.listPlays(), all = allRaw.filter(function (p) { return p.osr && !p.unmatched && (p.osu || p.mapMd5); });
     var storedProfiles = await ManiaStore.listProfiles();
     var names = Array.from(new Set(all.map(function (p) { return p.player; }).concat(storedProfiles.map(function (p) { return p.player; }))));
     if (names.indexOf(name) < 0) name = names[0];
@@ -501,13 +533,31 @@
     var included = mine.filter(function (p) { return !p.excludeFit; });
     var bins = [], samples = [], playBins = [], skills = S.a.skills.length, used = 0, scoring = included.length ? included[0].scoring : (mine[0] ? mine[0].scoring : '');
     for (var i = 0; i < included.length; i++) {
-      if (included[i].scoring !== scoring) continue;
+      var pl = included[i];
+      if (pl.scoring !== scoring) continue;
       try {
-        var rep = await R.loadReplay(included[i].osr), a = E.analyze(E.parseOsu(included[i].osu), rep.header.rate, { speedMode: S.speedMode });
-        var judgedPlay = J.judgeReplay(a, rep), binData = J.binOutcomes(a, judgedPlay.per);
-        var piece = binsFrom([{ bins: binData, vectors: a.skills.map(function (k) { return a.series[k.id]; }) }]);
-        bins = bins.concat(piece); playBins.push({ date: included[i].date, bins: piece });
-        samples = samples.concat(collectOutcomeSamples(a, judgedPlay.per, scoring));
+        var ck = (pl.replayMd5 || pl.id) + '|' + S.speedMode + '|' + ENGINE_VER;
+        var cached = ManiaStore.getPlayCache ? await ManiaStore.getPlayCache(ck) : null;
+        var piece, playSamples;
+        if (cached && cached.piece && cached.samples) {
+          piece = cached.piece; playSamples = cached.samples;
+        } else {
+          var osuTxt = pl.osu || (pl.mapMd5 ? ((await ManiaStore.getMap(pl.mapMd5)) || {}).text : '');
+          if (!osuTxt) continue;
+          var rep = await R.loadReplay(pl.osr);
+          var a = analyzeCached(E.parseOsu(osuTxt), rep.header.rate, S.speedMode, pl.mapMd5 || pl.id);
+          var judgedPlay = J.judgeReplay(a, rep), binData = J.binOutcomes(a, judgedPlay.per);
+          piece = binsFrom([{ bins: binData, vectors: a.skills.map(function (k) { return a.series[k.id]; }) }]).map(function (b) {
+            return { v: b.v.map(function (x) { return Math.round(x * 1000) / 1000; }), n: b.n, pts: b.pts };
+          });
+          playSamples = collectOutcomeSamples(a, judgedPlay.per, scoring).map(function (sm) {
+            return { v: sm.v.map(function (x) { return Math.round(x * 100) / 100; }), grade: sm.grade };
+          });
+          if (ManiaStore.putPlayCache) ManiaStore.putPlayCache(ck, { piece: piece, samples: playSamples, speedMode: S.speedMode, engineVer: ENGINE_VER }).catch(function () {});
+          await tick();
+        }
+        bins = bins.concat(piece); playBins.push({ date: pl.date, bins: piece });
+        samples = samples.concat(playSamples);
         used++;
       } catch (e) { /* keep other valid plays; details remain visible in the saved-play list */ }
     }
@@ -523,10 +573,16 @@
       await ManiaStore.putProfile(name, profile).catch(function () {});
     }
     $('profileStatus').textContent = profile ? (bins.length ? 'Fitted from ' + used + ' of ' + included.length + ' included plays (' + mine.length + ' total).' : 'Using the imported saved profile; no included replay data to refit.') : '';
-    renderPlayerCard(mine, name || ''); drawHistory(mine);
-    var orderedPlays = playBins.slice().reverse(), snapshots = [], cumulative = [], stride = Math.max(1, Math.ceil(orderedPlays.length / 8));
-    orderedPlays.forEach(function (x, i) { cumulative = cumulative.concat(x.bins); if ((i + 1) % stride === 0 || i === orderedPlays.length - 1) if (cumulative.length) snapshots.push({ date: x.date, ceil: PF.fit(cumulative, skills).ceil }); });
-    drawSkillHistory(snapshots, S.a.skills.map(function (k) { return k.name; }));
+    renderPlayerCard(mine, name || '');
+    var orderedPlays = playBins.slice().reverse(), snapshots = [], cumulative = [], stride = Math.max(1, Math.ceil(orderedPlays.length / 6));
+    var hFold = $('historyFold'), drawHistNow = !hFold || hFold.open;
+    lastHistory = { mine: mine, orderedPlays: orderedPlays, skills: skills, stride: stride, names: S.a.skills.map(function (k) { return k.name; }), drawn: drawHistNow };
+    if (drawHistNow) {
+      drawHistory(mine);
+      orderedPlays.forEach(function (x, i) { cumulative = cumulative.concat(x.bins); if ((i + 1) % stride === 0 || i === orderedPlays.length - 1) if (cumulative.length) snapshots.push({ date: x.date, ceil: PF.fit(cumulative, skills).ceil }); });
+      drawSkillHistory(snapshots, lastHistory.names);
+    }
+    refreshLibStats();
     $('playList').innerHTML = mine.length ? '<table class="tool-table"><thead><tr><th>Saved play</th><th>Local rank</th><th>Rate</th><th>Accuracy</th><th>Fit</th><th></th></tr></thead><tbody>' +
       mine.map(function (p) { var same = all.filter(function (q) { return p.mapMd5 && q.mapMd5 === p.mapMd5 && (+q.rate || 1) === (+p.rate || 1) && q.scoring === p.scoring; }).sort(function (a, b) { return b.acc - a.acc; }), rank = same.length ? same.indexOf(p) + 1 : '—'; return '<tr><td>' + esc(p.title) + '</td><td class="num">#' + rank + '</td><td class="num">' + p.rate + 'x</td><td class="num">' + (p.acc * 100).toFixed(2) + '% ' + p.scoring + '</td><td><label><input type="checkbox" data-exclude="' + esc(p.id) + '" ' + (p.excludeFit ? '' : 'checked') + '> include</label></td><td><button class="btn" type="button" data-del="' + esc(p.id) + '">Remove</button></td></tr>'; }).join('') + '</tbody></table>' : '';
     renderProfile();
@@ -637,7 +693,13 @@
       M.choose(match, false);
       var a = S.a, cur = S.files[S.cur], mapMd5 = window.md5 ? window.md5(new TextEncoder().encode(cur.text || '')) : '';
       var pairNote = ' Paired using ' + pairing.method + (rep.header.isLazer ? '; lazer may rewrite beatmap data on export.' : '.');
-      if (window.ManiaStore && mapMd5) ManiaStore.putMap(mapMd5, cur.text).catch(function () {});
+      if (window.ManiaStore && mapMd5) {
+        await ManiaStore.putMap(mapMd5, cur.text).catch(function () {});
+        if (ManiaStore.putLibrary) {
+          var lnCnt = a.notes.filter(function (n) { return n.ln; }).length;
+          await ManiaStore.putLibrary({ md5: mapMd5, title: a.info.title, artist: a.info.artist, version: a.info.version, creator: a.info.creator, noteCount: a.notes.length, lnCount: lnCnt, lazerCount: a.notes.length + lnCnt, bpm: a.stats.mainBpm, length: a.stats.length, od: a.info.od, hp: a.info.hp }).catch(function () {});
+        }
+      }
       var result = J.judgeReplay(a, rep), rec = J.reconcile(result.counts, rep.header);
       judged = result.per; judgedFor = { parsed: S.parsed, rate: S.rate }; hw.mode = 'replay'; $('gmMode').value = 'replay';
       hwBuild(); updateGameStatus(); if (hw.open) drawHighway(T.playing ? nowMs() : T.t);
@@ -658,7 +720,7 @@
         '<p class="method">' + (ok ? 'Passed the 5% reconciliation check and is included in profile fitting. ' : 'Reconciliation exceeds 5%; saved and excluded from automatic profile fitting until you opt in. ') + 'Open Gameplay preview under the timeline to watch it.</p>';
       if (!quiet) out.innerHTML = html;
       status('Replay judged. Open Gameplay preview to watch it play.');
-      await ManiaStore.putPlay({ replayMd5: rep.header.replayMd5, player: rep.header.player, osr: replayBuf, osu: cur.text, title: S.title, date: rep.header.date.toISOString(), rate: rep.header.rate, acc: inGame / 100, scoring: result.mode, mapMd5: mapMd5, maxCombo: rep.header.maxCombo, score: rep.header.score, counts: won, judgedCounts: result.counts, reconcilePct: rec.pct, excludeFit: !ok, partial: result.partial });
+      await ManiaStore.putPlay({ replayMd5: rep.header.replayMd5, player: rep.header.player, osr: replayBuf, title: S.title, date: rep.header.date.toISOString(), rate: rep.header.rate, acc: inGame / 100, scoring: result.mode, mapMd5: mapMd5, maxCombo: rep.header.maxCombo, score: rep.header.score, counts: won, judgedCounts: result.counts, reconcilePct: rec.pct, excludeFit: !ok, partial: result.partial, unmatched: false });
       await showPlayer(rep.header.player);
       return html;
     } catch (e) {
@@ -891,5 +953,141 @@
   });
 
   window.addEventListener('resize', function () { requestAnimationFrame(function () { refreshGeo(); hwLayout(); drawOvNotes(); drawNotes(); if (hw.open && !T.playing) drawHighway(T.t); if (T.touched) moveHeads(T.t); }); });
-  window.ManiaAddon = { refresh: function () { M.setView(S.view[0], S.view[1]); } };
+  /* ---------------- quiet background export library & auto-matcher ---------------- */
+  if ($('historyFold')) $('historyFold').addEventListener('toggle', function () {
+    if (this.open && !lastHistory.drawn && lastHistory.orderedPlays) {
+      lastHistory.drawn = true; drawHistory(lastHistory.mine);
+      var snaps = [], cum = [];
+      lastHistory.orderedPlays.forEach(function (x, i) { cum = cum.concat(x.bins); if ((i + 1) % lastHistory.stride === 0 || i === lastHistory.orderedPlays.length - 1) if (cum.length) snaps.push({ date: x.date, ceil: PF.fit(cum, lastHistory.skills).ceil }); });
+      drawSkillHistory(snaps, lastHistory.names);
+    }
+  });
+
+  async function indexOsuText(text) {
+    var parsed = E.parseOsu(text), info = E.chartInfo(parsed);
+    if (!info.ok) return null;
+    var md = window.md5 ? window.md5(new TextEncoder().encode(text)) : '';
+    if (!md) return null;
+    var existing = await ManiaStore.getLibrary(md);
+    if (existing) return existing;
+    var a = analyzeCached(parsed, 1, S.speedMode, md);
+    var lnCnt = a.notes.filter(function (n) { return n.ln; }).length;
+    var entry = { md5: md, title: info.title, artist: info.artist, version: info.version, creator: info.creator, noteCount: a.notes.length, lnCount: lnCnt, lazerCount: a.notes.length + lnCnt, bpm: a.stats.mainBpm, length: a.stats.length, od: info.od, hp: info.hp };
+    await ManiaStore.putMap(md, text);
+    await ManiaStore.putLibrary(entry);
+    return entry;
+  }
+  function nameScore(entry, hint) {
+    var h = normTxt(hint), s = 0;
+    var t = normTxt(entry.title), v = normTxt(entry.version), ar = normTxt(entry.artist);
+    if (t && h.indexOf(t) >= 0) s += 3;
+    if (v && h.indexOf(v) >= 0) s += 4;
+    if (ar && h.indexOf(ar) >= 0) s += 2;
+    return s;
+  }
+  function pickFromLibrary(rep, fileName, lib) {
+    var h = rep.header, got = h.nMax + h.n300 + h.n200 + h.n100 + h.n50 + h.nMiss;
+    if (!h.isLazer && h.mapMd5) {
+      var exact = lib.find(function (e) { return e.md5.toLowerCase() === h.mapMd5.toLowerCase(); });
+      if (exact) return exact;
+    }
+    var cands = lib.filter(function (e) { return (h.isLazer ? e.lazerCount : e.noteCount) === got; });
+    if (cands.length === 1) return cands[0];
+    if (cands.length > 1) {
+      cands.sort(function (a, b) { return nameScore(b, fileName) - nameScore(a, fileName); });
+      if (nameScore(cands[0], fileName) > nameScore(cands[1], fileName)) return cands[0];
+    }
+    return null;
+  }
+  async function processReplayAgainstLib(buf, fileName, lib, knownMd5s) {
+    var rep = await R.loadReplay(buf), h = rep.header;
+    if (h.mods & R.MODS.RANDOM) return { status: 'skip', reason: 'random' };
+    if (knownMd5s && knownMd5s[h.replayMd5]) return { status: 'dup', player: h.player };
+    var entry = pickFromLibrary(rep, fileName, lib);
+    if (!entry) {
+      await ManiaStore.putPlay({ replayMd5: h.replayMd5, player: h.player, osr: buf, fileName: fileName, title: fileName.replace(/\.osr$/i, ''), date: h.date.toISOString(), rate: h.rate, acc: 0, scoring: h.isLazer ? 'lazer' : 'stable', mapMd5: h.mapMd5 || '', maxCombo: h.maxCombo, score: h.score, excludeFit: true, unmatched: true });
+      if (knownMd5s) knownMd5s[h.replayMd5] = 1;
+      return { status: 'unmatched', player: h.player };
+    }
+    var mapObj = await ManiaStore.getMap(entry.md5);
+    if (!mapObj || !mapObj.text) return { status: 'unmatched', player: h.player };
+    var a = analyzeCached(E.parseOsu(mapObj.text), h.rate, S.speedMode, entry.md5);
+    var result = J.judgeReplay(a, rep), rec = J.reconcile(result.counts, h), ok = rec.pct <= 0.05;
+    var inGame = J.accuracy(rec.want, result.mode), title = entry.artist + ' - ' + entry.title + (entry.version ? ' [' + entry.version + ']' : '');
+    await ManiaStore.putPlay({ replayMd5: h.replayMd5, player: h.player, osr: buf, fileName: fileName, title: title, date: h.date.toISOString(), rate: h.rate, acc: inGame, scoring: result.mode, mapMd5: entry.md5, maxCombo: h.maxCombo, score: h.score, counts: rec.want, judgedCounts: result.counts, reconcilePct: rec.pct, excludeFit: !ok, partial: result.partial, unmatched: false });
+    if (knownMd5s) knownMd5s[h.replayMd5] = 1;
+    return { status: ok ? 'ok' : 'gap', player: h.player };
+  }
+  var importing = false;
+  async function importExports(files) {
+    if (importing || !files || !files.length) return;
+    importing = true;
+    var charts = files.filter(function (f) { return /\.(osz|osu)$/i.test(f.name); });
+    var replays = files.filter(function (f) { return /\.osr$/i.test(f.name); });
+    var totalSteps = charts.length + replays.length || 1, step = 0, indexed = 0, matched = 0, dups = 0, unmatched = 0, lastPlayer = '';
+    try {
+      showToast('Importing exports…', 'Indexing ' + charts.length + ' chart file(s)', 2);
+      for (var i = 0; i < charts.length; i++) {
+        var f = charts[i];
+        showToast('Indexing charts…', (i + 1) + ' / ' + charts.length + ' · ' + f.name, Math.round(++step / totalSteps * 100));
+        try {
+          var entries = /\.osz$/i.test(f.name) ? await ManiaZip.readOsz(await f.arrayBuffer()) : [{ name: f.name, text: await f.text() }];
+          for (var j = 0; j < entries.length; j++) { if (await indexOsuText(entries[j].text)) indexed++; await tick(); }
+        } catch (e) {}
+        await tick();
+      }
+      var lib = await ManiaStore.listLibrary();
+      var existingPlays = await ManiaStore.listPlays(), known = {};
+      existingPlays.forEach(function (p) { if (p.replayMd5 && !p.unmatched) known[p.replayMd5] = 1; });
+      for (var r = 0; r < replays.length; r++) {
+        var rf = replays[r];
+        showToast('Matching replays…', (r + 1) + ' / ' + replays.length + ' · ' + rf.name, Math.round(++step / totalSteps * 100));
+        try {
+          var res = await processReplayAgainstLib(await rf.arrayBuffer(), rf.name, lib, known);
+          if (res.player) lastPlayer = res.player;
+          if (res.status === 'ok' || res.status === 'gap') matched++;
+          else if (res.status === 'dup') dups++;
+          else if (res.status === 'unmatched') unmatched++;
+        } catch (e) {}
+        await tick();
+      }
+      if (lastPlayer || matched) { showToast('Updating profile…', 'Fitting from cached play bins', 98); await showPlayer(lastPlayer || $('playerPick').value); }
+      await refreshLibStats();
+      showToast('Exports ready', indexed + ' 4K charts indexed · ' + matched + ' matched' + (dups ? ' · ' + dups + ' skipped' : '') + (unmatched ? ' · ' + unmatched + ' unmatched' : ''), null, 6000);
+    } catch (e) { showToast('Import error', e.message || String(e), null, 6000); }
+    finally { importing = false; }
+  }
+  if ($('exportImport')) $('exportImport').addEventListener('change', function () { var fs = Array.prototype.slice.call(this.files); this.value = ''; importExports(fs); });
+  if ($('rematchPlays')) $('rematchPlays').addEventListener('click', async function () {
+    var lib = await ManiaStore.listLibrary(), unm = (await ManiaStore.listPlays()).filter(function (p) { return p.unmatched && p.osr; });
+    if (!unm.length) { showToast('Nothing to re-match', 'All saved replays are already paired.', null, 3500); return; }
+    var ok = 0, lastPlayer = '';
+    for (var i = 0; i < unm.length; i++) {
+      showToast('Re-matching…', (i + 1) + ' / ' + unm.length, Math.round((i + 1) / unm.length * 100));
+      try { var r = await processReplayAgainstLib(unm[i].osr, unm[i].fileName || unm[i].title || '', lib, null); if (r.status === 'ok' || r.status === 'gap') { ok++; lastPlayer = r.player || lastPlayer; } } catch (e) {}
+      await tick();
+    }
+    if (ok) await showPlayer(lastPlayer || $('playerPick').value);
+    await refreshLibStats();
+    showToast('Re-match complete', ok + ' of ' + unm.length + ' replay(s) paired.', null, 4500);
+  });
+  if ($('clearLibCache')) $('clearLibCache').addEventListener('click', async function () {
+    analyzeMem = {}; analyzeMemKeys = [];
+    if (ManiaStore.clearPlayCache) await ManiaStore.clearPlayCache().catch(function () {});
+    await refreshLibStats();
+    showToast('Cache cleared', 'Next profile fit will recompute bins cleanly.', null, 3500);
+  });
+  // Capture mixed or multi-file export drops before ui.js so dropping a whole exports folder just works.
+  window.addEventListener('drop', function (e) {
+    if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length <= 1) return;
+    var files = Array.prototype.slice.call(e.dataTransfer.files);
+    var hasChart = files.some(function (f) { return /\.(osz|osu)$/i.test(f.name); });
+    var hasReplay = files.some(function (f) { return /\.osr$/i.test(f.name); });
+    if (hasChart && hasReplay) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      var dp = $('drop'); if (dp) dp.classList.remove('on');
+      importExports(files);
+    }
+  }, true);
+  window.ManiaAddon = { refresh: function () { M.setView(S.view[0], S.view[1]); }, importExports: importExports };
 })();

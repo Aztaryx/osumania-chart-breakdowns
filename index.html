@@ -1036,12 +1036,17 @@ html[data-quality="low"] .drop.on::before { animation: none; }
   <section class="card" aria-labelledby="h-prof">
     <h2 id="h-prof">Skill profile</h2>
     <div class="card-b">
-      <div class="tl-tools cmp-bar" id="cmpBar">
-        <label>Compare with <select class="btn" id="cmpWith" aria-label="Chart to compare with"></select></label>
-        <label>Another file <input id="cmpFile" type="file" accept=".osu,.osz"></label>
-        <label>at <select class="btn" id="cmpRate" aria-label="Rate for the compared chart"><option value="0.75">HT 0.75x</option><option value="1">NM 1.0x</option><option value="1.2">1.2x</option><option value="1.5" selected>DT 1.5x</option></select></label>
-        <span id="cmpResult" class="num"></span>
-      </div>
+      <details class="clean-fold" id="cmpFold">
+        <summary>Compare charts</summary>
+        <div class="fold-body">
+          <div class="tl-tools cmp-bar" id="cmpBar" style="padding:0">
+            <label>Compare with <select class="btn" id="cmpWith" aria-label="Chart to compare with"></select></label>
+            <label>Another file <input id="cmpFile" type="file" accept=".osu,.osz"></label>
+            <label>at <select class="btn" id="cmpRate" aria-label="Rate for the compared chart"><option value="0.75">HT 0.75x</option><option value="1">NM 1.0x</option><option value="1.2">1.2x</option><option value="1.5" selected>DT 1.5x</option></select></label>
+            <span id="cmpResult" class="num"></span>
+          </div>
+        </div>
+      </details>
       <div class="profile">
         <div class="radar-col">
           <div class="radar" id="radar" aria-label="Radar chart of skill ratings"></div>
@@ -1157,6 +1162,13 @@ html[data-quality="low"] .drop.on::before { animation: none; }
     </div>
     <div class="card-b">
       <div class="tab-pane" data-pane="replay">
+        <div class="lib-bar" id="libBar">
+          <label class="btn primary" style="cursor:pointer">Import exports (.osz/.osr)<input id="exportImport" type="file" accept=".osz,.osu,.osr" multiple hidden></label>
+          <button class="btn" type="button" id="rematchPlays">Re-match unmatched</button>
+          <button class="btn" type="button" id="clearLibCache">Clear cache</button>
+          <span class="spacer"></span>
+          <span id="libStats" class="num" style="color:var(--ink2)">Loading library…</span>
+        </div>
         <div class="tl-tools" style="padding:0">
           <label>Replay(s) <input id="replayFile" type="file" accept=".osr" multiple></label>
           <span class="method">Drop several .osr files together; each is matched to a loaded 4K difficulty and its mod rate.</span>
@@ -1175,12 +1187,17 @@ html[data-quality="low"] .drop.on::before { animation: none; }
         </div>
         <div id="playerCard" class="player-card"></div>
         <div id="profileResult"></div>
-        <canvas id="profileHistory" height="100"></canvas>
-        <p class="sub-h">Estimated skill limits over successive saved plays</p>
-        <canvas id="skillHistory" height="120"></canvas><div id="skillHistoryLegend" class="skill-history-legend"></div>
         <div id="weakList" class="weak-list"></div>
         <div id="playerVerdictMore" class="method"></div>
-        <div id="playList"></div>
+        <details class="clean-fold history-fold" id="historyFold">
+          <summary>History graphs &amp; saved plays</summary>
+          <div class="fold-body">
+            <canvas id="profileHistory" height="100"></canvas>
+            <p class="sub-h">Estimated skill limits over successive saved plays</p>
+            <canvas id="skillHistory" height="120"></canvas><div id="skillHistoryLegend" class="skill-history-legend"></div>
+            <div id="playList"></div>
+          </div>
+        </details>
         <div class="tl-tools" style="padding:0">
           <label>Recent chart <select class="btn" id="recentCharts"><option value="">No recent charts</option></select></label>
           <button class="btn" type="button" id="restoreRecent">Open recent</button>
@@ -1219,6 +1236,7 @@ html[data-quality="low"] .drop.on::before { animation: none; }
   </section>
 </main>
 <dialog id="shortcutDialog" class="shortcut-dialog"><form method="dialog"><h2>Keyboard shortcuts</h2><p><kbd>Space</kbd> Play / pause · <kbd>F</kbd> Fit chart · (with timeline focused) <kbd>←</kbd>/<kbd>→</kbd> Pan · <kbd>+</kbd>/<kbd>−</kbd> Zoom · <kbd>Esc</kbd> Unpin tooltip · <kbd>?</kbd> This help</p><button class="btn" type="submit">Close</button></form></dialog>
+<div id="bgToast" class="bg-toast" role="status" aria-live="polite" hidden><strong></strong><span></span><div class="import-bar"><i></i></div></div>
 <div class="drop" id="drop">Drop an .osz, .osu or .osr file (multiple replays are supported)</div>
 
 <script src="engine.js"></script>

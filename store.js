@@ -2,13 +2,13 @@
    Falls back to a process-local memory store in Node for deterministic tests. */
 (function (root) {
   'use strict';
-  var NAMES = ['maps', 'plays', 'profiles', 'recentCharts', 'settings'];
-  var memory = { maps: {}, plays: {}, profiles: {}, recentCharts: {}, settings: {} }, dbPromise = null;
+  var NAMES = ['maps', 'plays', 'profiles', 'recentCharts', 'settings', 'library', 'playCache'];
+  var memory = { maps: {}, plays: {}, profiles: {}, recentCharts: {}, settings: {}, library: {}, playCache: {} }, dbPromise = null;
   function open() {
     if (typeof indexedDB === 'undefined') return Promise.resolve(null);
     if (dbPromise) return dbPromise;
     dbPromise = new Promise(function (resolve, reject) {
-      var req = indexedDB.open('mania-breakdown-v1', 2);
+      var req = indexedDB.open('mania-breakdown-v1', 3);
       req.onupgradeneeded = function () {
         var db = req.result;
         NAMES.forEach(function (name) { if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' }); });
@@ -70,10 +70,33 @@
       return request(store, 'readwrite', function (os) { return os.delete(id); });
     });
   }
+  function clear(store) {
+    return open().then(function (db) {
+      if (!db) { memory[store] = {}; return; }
+      return request(store, 'readwrite', function (os) { return os.clear(); });
+    });
+  }
   var api = {
     putMap: function (md5, text) { return put('maps', { id: md5, md5: md5, text: text }); },
     getMap: function (md5) { return get('maps', md5); },
     listMaps: function () { return all('maps'); },
+    removeMap: function (md5) { return remove('maps', md5); },
+    putLibrary: function (entry) { return put('library', Object.assign({ id: entry.md5, addedAt: new Date().toISOString() }, entry)); },
+    getLibrary: function (md5) { return get('library', md5); },
+    listLibrary: function () { return all('library'); },
+    removeLibrary: function (md5) { return remove('library', md5); },
+    clearLibrary: function () { return clear('library'); },
+    putPlayCache: function (id, entry) { return put('playCache', Object.assign({ id: id }, entry)); },
+    getPlayCache: function (id) { return get('playCache', id); },
+    clearPlayCache: function () { return clear('playCache'); },
+    storageStats: function () {
+      return Promise.all([all('maps'), all('library'), all('plays'), all('playCache'), all('profiles'), all('recentCharts')]).then(function (sets) {
+        var est = (typeof navigator !== 'undefined' && navigator.storage && navigator.storage.estimate) ? navigator.storage.estimate().catch(function () { return null; }) : Promise.resolve(null);
+        return est.then(function (q) {
+          return { maps: sets[0].length, library: sets[1].length, plays: sets[2].length, cachedPlays: sets[3].length, profiles: sets[4].length, recentCharts: sets[5].length, usageBytes: q && q.usage || 0, quotaBytes: q && q.quota || 0 };
+        });
+      });
+    },
     putPlay: function (play) { return put('plays', Object.assign({ id: play.replayMd5 || (play.player + '-' + play.date), excludeFit: false }, play)); },
     listPlays: function () { return all('plays'); },
     getPlay: function (id) { return get('plays', id); },
@@ -88,7 +111,7 @@
     getSetting: function (key, fallback) { return get('settings', key).then(function (x) { return x ? x.value : fallback; }); },
     exportAll: function () {
       return Promise.all(NAMES.map(function (name) { return all(name); })).then(function (sets) {
-        var out = { format: 'mania-breakdown-backup', version: 2, exportedAt: new Date().toISOString() };
+        var out = { format: 'mania-breakdown-backup', version: 3, exportedAt: new Date().toISOString() };
         NAMES.forEach(function (name, i) {
           out[name] = sets[i].map(function (item) {
             var copy = Object.assign({}, item);
